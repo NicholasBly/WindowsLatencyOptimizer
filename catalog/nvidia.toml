@@ -1,0 +1,176 @@
+# The NVIDIA driver profile, from "457-tweaks-updated-for-617.14-RTX3080.nip".
+#
+# That file holds 101 settings, but 75 of them just repeat what the driver already does. These are
+# the ones that change something, sorted into switches. Undo hands the setting back to the driver.
+#
+#   for         ["desktop"], ["desktop", "laptop"], or [] for never pre-ticked
+#   series      only for these cards: gtx10, gtx16, rtx20, rtx30, rtx40, rtx50. Leave out for all.
+#   min_driver  first driver version that has the setting
+#   quiet       the driver already uses this value, so it doesn't count when checking if it's on
+
+[[tweak]]
+id = "low-latency"
+section = "Latency"
+title = "Ultra low latency mode"
+summary = "The CPU hands frames to the GPU at the last moment, so there's no queue."
+for = ["desktop", "laptop"]
+notes = ["Games with NVIDIA Reflex use Reflex instead, which is even better. Turn it on in the game."]
+set = [
+  { id = 0x10835000, name = "Ultra Low Latency - Enabled", value = 1, text = "On" },
+  { id = 0x0005F543, name = "Ultra Low Latency - CPL State", value = 2, text = "Ultra" },
+  { id = 0x007BA09E, name = "Maximum Pre-Rendered Frames", value = 1, text = "1" },
+]
+
+[[tweak]]
+id = "max-performance"
+section = "Latency"
+title = "Prefer maximum performance"
+summary = "Keeps the GPU at gaming clocks while a 3D app is open."
+for = ["desktop"]
+notes = ["On a laptop this costs battery and makes heat, so it's off by default there."]
+set = [{ id = 0x1057EB71, name = "Power Management - Mode", value = 1, text = "Prefer maximum performance" }]
+
+[[tweak]]
+id = "present-dxgi"
+section = "Latency"
+title = "Run Vulkan and OpenGL games through DXGI"
+summary = "Gives Vulkan and OpenGL games the same modern display path DirectX games get."
+for = ["desktop", "laptop"]
+set = [{ id = 0x20D690F8, name = "Vulkan/OpenGL Present Method", value = 1, text = "Prefer layered on DXGI Swapchain" }]
+
+[[tweak]]
+id = "cuda-p2"
+section = "Latency"
+title = "Full memory speed for CUDA apps"
+summary = "The driver normally lowers memory clocks when something uses CUDA, like recording or AI tools. This stops that."
+for = ["desktop"]
+set = [{ id = 0x50166C5E, name = "CUDA - Force P2 State", value = 0, text = "Off" }]
+
+[[tweak]]
+id = "vsync-off"
+section = "Sync"
+title = "Force V-Sync off"
+summary = "V-Sync makes frames wait for the monitor. Off is the lowest delay, but you may see tearing."
+for = ["desktop", "laptop"]
+set = [{ id = 0x00A879CF, name = "Vertical Sync", value = 0x08416747, text = "Force off" }]
+
+[[tweak]]
+id = "gsync-off"
+section = "Sync"
+title = "Turn off G-SYNC"
+summary = "Runs the monitor at a fixed refresh rate."
+for = ["desktop", "laptop"]
+notes = ["If you like G-SYNC because it looks smoother, leave this off. It's a trade between smoothness and delay."]
+set = [
+  { id = 0x1094F157, name = "GSYNC - Global Feature", value = 0, text = "Off" },
+  { id = 0x1094F1F7, name = "GSYNC - Global Mode", value = 0, text = "Off" },
+  { id = 0x1194F158, name = "GSYNC - Application Mode", value = 0, text = "Off" },
+  { id = 0x10A879CF, name = "GSYNC - Application State", value = 1, text = "Force off" },
+  { id = 0x10A879AC, name = "GSYNC - Application Requested State", value = 1, text = "Force off" },
+  { id = 0x10A879CE, name = "Variable Refresh Rate", value = 0, text = "Disabled" },
+]
+
+[[tweak]]
+id = "highest-refresh"
+section = "Sync"
+title = "Always use the highest refresh rate"
+summary = "Stops games from picking 60 Hz by themselves in fullscreen."
+for = ["desktop", "laptop"]
+set = [{ id = 0x0064B541, name = "Preferred Refresh Rate", value = 1, text = "Highest available" }]
+
+[[tweak]]
+id = "dlss-k"
+section = "DLSS"
+title = "DLSS preset K for every game"
+summary = "The best pick for RTX 20 and 30 cards. The newer L and M presets run slower on them."
+for = ["desktop", "laptop"]
+series = ["rtx20", "rtx30"]
+set = [
+  { id = 0x10E41DF3, name = "DLSS - Forced Preset Letter", value = 11, text = "Preset K" },
+  { id = 0x00634291, name = "DLSS - Forced Model Preset Profile", value = 2, text = "Custom" },
+]
+
+[[tweak]]
+id = "dlss-recommended"
+section = "DLSS"
+title = "NVIDIA's recommended DLSS preset"
+summary = "RTX 40 and 50 cards can run the newest DLSS models, so NVIDIA picks the best one for each quality mode."
+for = ["desktop", "laptop"]
+series = ["rtx40", "rtx50"]
+set = [
+  { id = 0x10E41DF3, name = "DLSS - Forced Preset Letter", value = 0x00FFFFFF, text = "Recommended" },
+  { id = 0x00634291, name = "DLSS - Forced Model Preset Profile", value = 1, text = "Recommended" },
+]
+
+[[tweak]]
+id = "dlss-latest"
+section = "DLSS"
+title = "Use the newest DLSS version in every game"
+summary = "Swaps a game's old DLSS file for the latest one the driver has downloaded."
+for = []
+series = ["rtx20", "rtx30", "rtx40", "rtx50"]
+notes = ["Not in the .nip file. Added because presets K, L and M need a recent DLSS version to work."]
+set = [{ id = 0x10E41E01, name = "DLSS - Enable DLL Override", value = 1, text = "On" }]
+
+[[tweak]]
+id = "texture-quality"
+section = "Image quality"
+title = "Texture filtering: High performance"
+summary = "Slightly rougher textures for a few more FPS."
+for = ["desktop", "laptop"]
+set = [
+  { id = 0x00CE2691, name = "Texture Filtering - Quality", value = 20, text = "High performance" },
+  { id = 0x0084CD70, name = "Anisotropic Filter - Optimization", value = 1, text = "On" },
+  { id = 0x00E73211, name = "Anisotropic Filter - Sample Optimization", value = 1, text = "On" },
+]
+
+[[tweak]]
+id = "aniso-off"
+section = "Image quality"
+title = "Force anisotropic filtering off"
+summary = "Floors and roads look blurrier in the distance. Saves a little GPU time."
+for = ["desktop", "laptop"]
+set = [
+  { id = 0x10D2BB16, name = "Anisotropic Filtering - Mode", value = 1, text = "User defined" },
+  { id = 0x101E61A9, name = "Anisotropic Filtering - Setting", value = 1, text = "Off", quiet = true },
+]
+
+[[tweak]]
+id = "aa-off"
+section = "Image quality"
+title = "Force driver antialiasing off"
+summary = "Turns off the driver's own edge smoothing. DLSS, TAA and other in-game options still work."
+for = ["desktop", "laptop"]
+set = [
+  { id = 0x107EFC5B, name = "Antialiasing - Mode", value = 1, text = "Override any application setting" },
+  { id = 0x10D773D2, name = "Antialiasing - Setting", value = 0, text = "None", quiet = true },
+  { id = 0x2089BF6C, name = "Antialiasing - Line Gamma", value = 0, text = "Disabled" },
+]
+
+[[tweak]]
+id = "shader-cache"
+section = "Stutter"
+title = "Unlimited shader cache"
+summary = "Lets the driver keep every compiled shader, so games stutter less the next time. Can use a lot of disk space."
+for = ["desktop", "laptop"]
+set = [{ id = 0x00AC8497, name = "Shader Cache - Cache Size", value = 0xFFFFFFFF, text = "Unlimited" }]
+
+[[tweak]]
+id = "shader-precompile"
+section = "Stutter"
+title = "Compile shaders while the PC is idle"
+summary = "After a driver update, the driver rebuilds shaders in the background so your games don't have to."
+for = ["desktop"]
+min_driver = 595.97
+set = [{ id = 0x00EAD189, name = "Shader Cache - Pre-compile Shader Options", value = 2, text = "Medium" }]
+
+[[tweak]]
+id = "ansel-off"
+section = "Extras"
+title = "Turn off Ansel"
+summary = "Removes NVIDIA's photo mode from loading into games."
+for = ["desktop", "laptop"]
+set = [
+  { id = 0x1035DB89, name = "NVIDIA Predefined Ansel Usage", value = 0, text = "Disallowed" },
+  { id = 0x1075D972, name = "Enable Ansel", value = 0, text = "Off" },
+]

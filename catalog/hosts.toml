@@ -1,0 +1,168 @@
+# Hosts-file blocks, taken from Block-Tracking-Hosts-Enable.bat in the repo (same groups, same addresses).
+# To add an address, put it in one of the lists below. No Rust needed.
+
+[[group]]
+id = "dropbox"
+title = "Dropbox usage reports"
+hosts = [
+  "telemetry.dropbox.com",
+  "telemetry.v.dropbox.com",
+]
+
+[[group]]
+id = "spotify"
+title = "Spotify live tile"
+note = "Also used by the Spotify desktop app. If Spotify acts up, turn this one off."
+hosts = [
+  "spclient.wg.spotify.com",
+]
+
+[[group]]
+id = "crash"
+title = "Windows crash reports"
+hosts = [
+  "oca.telemetry.microsoft.com",
+  "oca.microsoft.com",
+  "kmwatsonc.events.data.microsoft.com",
+]
+
+[[group]]
+id = "errors"
+title = "Windows error reporting"
+hosts = [
+  "watson.telemetry.microsoft.com",
+  "umwatsonc.events.data.microsoft.com",
+  "ceuswatcab01.blob.core.windows.net",
+  "ceuswatcab02.blob.core.windows.net",
+  "eaus2watcab01.blob.core.windows.net",
+  "eaus2watcab02.blob.core.windows.net",
+  "weus2watcab01.blob.core.windows.net",
+  "weus2watcab02.blob.core.windows.net",
+  "co4.telecommand.telemetry.microsoft.com",
+  "cs11.wpc.v0cdn.net",
+  "cs1137.wpc.gammacdn.net",
+  "modern.watson.data.microsoft.com",
+]
+
+[[group]]
+id = "telemetry"
+title = "Windows telemetry"
+hosts = [
+  "functional.events.data.microsoft.com",
+  "browser.events.data.msn.com",
+  "self.events.data.microsoft.com",
+  "v10.events.data.microsoft.com",
+  "v10c.events.data.microsoft.com",
+  "us-v10c.events.data.microsoft.com",
+  "eu-v10c.events.data.microsoft.com",
+  "v10.vortex-win.data.microsoft.com",
+  "vortex-win.data.microsoft.com",
+  "telecommand.telemetry.microsoft.com",
+  "www.telecommandsvc.microsoft.com",
+  "umwatson.events.data.microsoft.com",
+  "watsonc.events.data.microsoft.com",
+  "eu-watsonc.events.data.microsoft.com",
+]
+
+[[group]]
+id = "config"
+title = "Remote settings for telemetry"
+hosts = [
+  "settings-win.data.microsoft.com",
+  "settings.data.microsoft.com",
+]
+
+[[group]]
+id = "location"
+title = "Location lookups"
+note = "Apps that guess your location from Wi-Fi will stop working."
+hosts = [
+  "inference.location.live.net",
+  "location-inference-westus.cloudapp.net",
+]
+
+[[group]]
+id = "maps"
+title = "Windows Maps data"
+note = "The Maps app and map tiles inside Windows will be blank."
+hosts = [
+  "maps.windows.com",
+  "ecn.dev.virtualearth.net",
+  "ecn-us.dev.virtualearth.net",
+  "weathermapdata.blob.core.windows.net",
+]
+
+[[group]]
+id = "spotlight"
+title = "Spotlight, news and suggestions"
+note = "Lock screen photos and the Widgets news feed stop updating."
+hosts = [
+  "arc.msn.com",
+  "ris.api.iris.microsoft.com",
+  "api.msn.com",
+  "assets.msn.com",
+  "c.msn.com",
+  "g.msn.com",
+  "ntp.msn.com",
+  "srtb.msn.com",
+  "www.msn.com",
+  "fd.api.iris.microsoft.com",
+  "staticview.msn.com",
+  "mucp.api.account.microsoft.com",
+  "query.prod.cms.rt.microsoft.com",
+]
+
+[[group]]
+id = "cortana"
+title = "Cortana, Bing and live tiles"
+note = "Start menu web results stop working."
+hosts = [
+  "business.bing.com",
+  "c.bing.com",
+  "th.bing.com",
+  "edgeassetservice.azureedge.net",
+  "c-ring.msedge.net",
+  "fp.msedge.net",
+  "I-ring.msedge.net",
+  "s-ring.msedge.net",
+  "dual-s-ring.msedge.net",
+  "creativecdn.com",
+  "a-ring-fallback.msedge.net",
+  "fp-afd-nocache-ccp.azureedge.net",
+  "prod-azurecdn-akamai-iris.azureedge.net",
+  "widgetcdn.azureedge.net",
+  "widgetservice.azurefd.net",
+  "fp-vs.azureedge.net",
+  "ln-ring.msedge.net",
+  "t-ring.msedge.net",
+  "t-ring-fdv2.msedge.net",
+  "tse1.mm.bing.net",
+]
+
+[[group]]
+id = "edge"
+title = "Edge experiments"
+hosts = [
+  "config.edge.skype.com",
+]
+
+[[group]]
+id = "photos"
+title = "Photos app experiments"
+hosts = [
+  "evoke-windowsservices-tas.msedge.net",
+]
+
+[[group]]
+id = "onenote"
+title = "OneNote live tile"
+hosts = [
+  "cdn.onenote.net",
+]
+
+[[group]]
+id = "weather"
+title = "Weather live tile"
+hosts = [
+  "tile-service.weather.microsoft.com",
+]

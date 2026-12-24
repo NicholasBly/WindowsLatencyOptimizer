@@ -1,0 +1,1178 @@
+# Every on/off tweak in the app. To add your own, copy a block and change it. No Rust needed.
+#
+#   id        short unique name, never change it once people use the app
+#   page      latency | input | graphics | gaming | power | memory | network | windows | legacy
+#   section   heading it sits under on that page
+#   for       PCs it is pre-ticked on: ["desktop"], ["desktop", "laptop"], or [] for never
+#   risk      safe | care | expert       (expert = never pre-ticked, asks before turning on)
+#   proof     documented | confirmed | community | none
+#   restart   none | signout | reboot
+#   from      the repo file it came from, or "extra" for ones added in the app
+#   needs     only offered when true, e.g. ["nvidia"] or ["build>=26100"]
+#   skip_if   offered, but not pre-ticked, when true
+#   tick_if   pre-ticked only when true
+#   warn      shown before turning it on
+#   default_on = true   means Windows ships with this already on
+#
+# Registry lines:  { key, name, on, off }
+#   numbers are DWORDs, "text" is a string, { hex = "" } is binary
+#   no "off"             the value doesn't exist in Windows, so undo deletes it
+#   accept = [..]        other values that also count as on
+#   on_if_missing        a missing value counts as on
+#
+# The "off" values are Windows 11's own defaults, checked against the registry values that ship
+# in Windows' component manifests.
+
+# ───────────────────────────── Latency ─────────────────────────────
+
+[[tweak]]
+id = "csrss-priority"
+page = "latency"
+section = "Priorities"
+title = "Give CSRSS high priority"
+summary = "CSRSS is the Windows process that passes along your mouse and keyboard input. This puts it ahead of normal programs."
+for = ["desktop", "laptop"]
+risk = "safe"
+proof = "community"
+restart = "reboot"
+from = "Latency Tweaks.reg"
+prune = true
+reg = [
+  { key = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\csrss.exe\PerfOptions', name = "CpuPriorityClass", on = 3, accept = [4] },
+  { key = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\csrss.exe\PerfOptions', name = "IoPriority", on = 3 },
+]
+
+[[tweak]]
+id = "mmcss-share"
+page = "latency"
+section = "Priorities"
+title = "Reserve less CPU for background tasks"
+summary = "Windows holds back 20% of the CPU for background work while games and audio run. This lowers it to 10%."
+for = ["desktop", "laptop"]
+risk = "safe"
+proof = "documented"
+restart = "reboot"
+from = "Latency Tweaks.reg"
+notes = [
+  "10 is the lowest value that works. Microsoft's docs say anything under 10 gets bumped back up to 20.",
+  "NoLazyMode keeps the scheduler from slowing its checks down when it thinks the PC is idle.",
+]
+reg = [
+  { key = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile', name = "SystemResponsiveness", on = 10, off = 20 },
+  { key = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile', name = "NoLazyMode", on = 1 },
+]
+
+[[tweak]]
+id = "mmcss-games"
+page = "latency"
+section = "Priorities"
+title = "Boost the Games scheduling task"
+summary = "Raises the priority Windows gives to programs that sign up as games."
+for = ["desktop", "laptop"]
+risk = "safe"
+proof = "community"
+restart = "reboot"
+from = "Latency Tweaks.reg"
+notes = ["The GamingPCSetup project tested old and new games and found none that sign up for this task, so the gain may be zero."]
+reg = [
+  { key = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games', name = "Priority", on = 6, off = 2 },
+  { key = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games', name = "Scheduling Category", on = "High", off = "Medium" },
+  { key = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games', name = "SFIO Priority", on = "High", off = "Normal" },
+  { key = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games', name = "Latency Sensitive", on = "True" },
+]
+
+[[tweak]]
+id = "mmcss-audio-display"
+page = "latency"
+section = "Priorities"
+title = "Tune the audio and display tasks"
+summary = "Keeps audio threads on the first three CPU threads and raises the display task's priority."
+for = ["desktop"]
+risk = "safe"
+proof = "community"
+restart = "reboot"
+from = "Latency Tweaks.reg"
+notes = ["The .reg file sets BackgroundPriority to 0x18, but Windows only accepts 1 to 8. The app keeps it at 8, the Windows default."]
+reg = [
+  { key = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Audio', name = "Affinity", on = 7, off = 0 },
+  { key = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\DisplayPostProcessing', name = "GPU Priority", on = 0x12, off = 8 },
+  { key = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\DisplayPostProcessing', name = "SFIO Priority", on = "High", off = "Normal" },
+  { key = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\DisplayPostProcessing', name = "Latency Sensitive", on = "True" },
+  { key = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\DisplayPostProcessing', name = "BackgroundPriority", on = 8, off = 8 },
+]
+
+[[tweak]]
+id = "global-timer"
+page = "latency"
+section = "Timers"
+title = "Let one program set the timer for the whole PC"
+summary = "Since Windows 10 2004, a finer timer only helps the program that asked for it. This brings back the old system-wide behavior."
+for = ["desktop"]
+risk = "safe"
+proof = "confirmed"
+restart = "reboot"
+from = "Latency Tweaks.reg"
+notes = ["Something still has to hold the timer. Use the timer tool on this page, or Process Lasso."]
+reg = [
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\kernel', name = "GlobalTimerResolutionRequests", on = 1 },
+]
+
+[[tweak]]
+id = "hpet-off"
+page = "latency"
+section = "Timers"
+title = "Turn off the HPET timer"
+summary = "Disables the old High Precision Event Timer device and makes sure Windows isn't forced to use it."
+for = ["desktop"]
+risk = "care"
+proof = "community"
+restart = "reboot"
+from = "Best Latency Tweaks.txt"
+notes = ["A few overclocking tools want HPET on. If one complains, turn this back off."]
+builtin = "hpet"
+
+[[tweak]]
+id = "dpc-tuning"
+page = "latency"
+section = "Kernel"
+title = "Run driver work right away"
+summary = "Windows normally batches small driver jobs (DPCs). This makes it run them immediately, and turns off the DPC watchdog."
+for = []
+risk = "expert"
+proof = "confirmed"
+restart = "reboot"
+from = "Latency Tweaks.reg"
+warn = "This turns off the DPC watchdog. Normally, when a driver gets stuck, Windows shows a blue screen and restarts. With this on, the PC can just freeze and you'd have to hold the power button."
+reg = [
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\kernel', name = "DpcWatchdogPeriod", on = 0 },
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\kernel', name = "DpcWatchdogProfileOffset", on = 0, off = 10000 },
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\kernel', name = "DpcTimeout", on = 0 },
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\kernel', name = "IdealDpcRate", on = 1 },
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\kernel', name = "MinimumDpcRate", on = 1 },
+]
+
+# ───────────────────────── Mouse & keyboard ─────────────────────────
+
+[[tweak]]
+id = "mouse-accel"
+page = "input"
+section = "Mouse"
+title = "Turn off mouse acceleration"
+summary = "Moving the mouse the same distance always moves the cursor the same distance. Same as unticking \"Enhance pointer precision\"."
+for = ["desktop", "laptop"]
+risk = "safe"
+proof = "documented"
+restart = "none"
+from = "Best Latency Tweaks.txt"
+builtin = "mouse-refresh"
+reg = [
+  { key = 'HKCU\Control Panel\Mouse', name = "MouseSpeed", on = "0", off = "1" },
+  { key = 'HKCU\Control Panel\Mouse', name = "MouseThreshold1", on = "0", off = "6" },
+  { key = 'HKCU\Control Panel\Mouse', name = "MouseThreshold2", on = "0", off = "10" },
+]
+
+[[tweak]]
+id = "mouse-curve"
+page = "input"
+section = "Mouse"
+title = "Clear the acceleration curves"
+summary = "Empties the two curves Windows uses to speed up the cursor. Undo puts the original curves back."
+for = ["desktop", "laptop"]
+risk = "safe"
+proof = "community"
+restart = "signout"
+from = "Best Latency Tweaks.txt"
+reg = [
+  { key = 'HKCU\Control Panel\Mouse', name = "SmoothMouseXCurve", on = { hex = "" }, off = { hex = "0000000000000000156e000000000000004001000000000029dc0300000000000000280000000000" } },
+  { key = 'HKCU\Control Panel\Mouse', name = "SmoothMouseYCurve", on = { hex = "" }, off = { hex = "0000000000000000fd11010000000000002404000000000000fc12000000000000c0bb0100000000" } },
+]
+
+[[tweak]]
+id = "input-buffers"
+page = "input"
+section = "Mouse"
+title = "Shrink the mouse and keyboard buffers"
+summary = "Lowers the input queue from 100 events to 20 so old input can't pile up."
+for = ["desktop", "laptop"]
+risk = "care"
+proof = "confirmed"
+restart = "reboot"
+from = "Latency Tweaks.reg"
+notes = ["If you use a 4,000 Hz or 8,000 Hz mouse and notice skips, turn this back off."]
+reg = [
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Services\mouclass\Parameters', name = "MouseDataQueueSize", on = 20, off = 100 },
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Services\kbdclass\Parameters', name = "KeyboardDataQueueSize", on = 20, off = 100 },
+]
+
+[[tweak]]
+id = "input-power-event"
+page = "input"
+section = "Mouse"
+title = "Shorten the hidden input power event"
+summary = "Cuts a power-profile time limit from 6 seconds to 2. The repo lists it as a mouse latency boost."
+for = ["desktop", "laptop"]
+risk = "safe"
+proof = "community"
+restart = "reboot"
+from = "Latency Tweaks.reg"
+reg = [
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Control\Power\Profile\Events\{54533251-82be-4824-96c1-47b60b740d00}\{0DA965DC-8FCF-4c0b-8EFE-8DD5E7BC959A}\{7E01ADEF-81E6-4e1b-8075-56F373584694}', name = "TimeLimitInSeconds", on = 2, off = 6 },
+]
+
+[[tweak]]
+id = "cursor-interval"
+page = "input"
+section = "Mouse"
+title = "Update the gamepad cursor faster"
+summary = "Only matters when a controller moves the Windows cursor: it updates every tick instead of every fifth one."
+for = ["desktop", "laptop"]
+risk = "safe"
+proof = "community"
+restart = "signout"
+from = "Latency Tweaks.reg"
+reg = [
+  { key = 'HKLM\SOFTWARE\Microsoft\Input\Settings\ControllerProcessor\CursorSpeed', name = "CursorUpdateInterval", on = 1, off = 5 },
+]
+
+[[tweak]]
+id = "dpi-mode"
+page = "input"
+section = "Mouse"
+title = "Use one display scale for everything"
+summary = "Turns on the older single-scale mode (Win8DpiScaling) instead of scaling each screen on its own."
+for = ["desktop"]
+tick_if = ["scale-100"]
+risk = "care"
+proof = "community"
+restart = "signout"
+from = "Best Latency Tweaks.txt"
+warn = "If any of your screens isn't set to 100% scaling, text and windows will change size after you sign back in."
+warn_unless = ["scale-100"]
+reg = [
+  { key = 'HKCU\Control Panel\Desktop', name = "Win8DpiScaling", on = 1, off = 0 },
+]
+
+[[tweak]]
+id = "sticky-keys"
+page = "input"
+section = "Keyboard"
+title = "Turn off the Sticky Keys shortcuts"
+summary = "Tapping Shift five times mid-game won't pop up a dialog anymore. Covers Filter Keys and Toggle Keys too."
+for = ["desktop", "laptop"]
+risk = "safe"
+proof = "documented"
+restart = "signout"
+from = "extra"
+reg = [
+  { key = 'HKCU\Control Panel\Accessibility\StickyKeys', name = "Flags", on = "506", off = "510", accept = ["58"] },
+  { key = 'HKCU\Control Panel\Accessibility\ToggleKeys', name = "Flags", on = "58", off = "62" },
+  { key = 'HKCU\Control Panel\Accessibility\Keyboard Response', name = "Flags", on = "122", off = "126" },
+]
+
+[[tweak]]
+id = "key-repeat"
+page = "input"
+section = "Keyboard"
+title = "Shortest keyboard repeat delay"
+summary = "Held keys start repeating sooner. Only affects typing and menus, not games."
+for = []
+risk = "safe"
+proof = "documented"
+restart = "signout"
+from = "extra"
+reg = [
+  { key = 'HKCU\Control Panel\Keyboard', name = "KeyboardDelay", on = "0", off = "1" },
+  { key = 'HKCU\Control Panel\Keyboard', name = "KeyboardSpeed", on = "31", off = "31" },
+]
+
+# ───────────────────────────── Graphics ─────────────────────────────
+
+[[tweak]]
+id = "gpu-pstates"
+page = "graphics"
+section = "GPU"
+title = "Keep the GPU at full speed (disable P-States)"
+summary = "Stops your NVIDIA card from dropping its clocks, so there's no ramp-up delay. Uses more power at idle."
+for = ["desktop"]
+risk = "care"
+proof = "confirmed"
+restart = "reboot"
+from = "Disable_P-States.bat"
+needs = ["nvidia"]
+warn = "On a laptop this drains the battery fast and keeps the fans running."
+warn_unless = ["desktop"]
+builtin = "gpu-pstates"
+
+[[tweak]]
+id = "gpu-msi"
+page = "graphics"
+section = "GPU"
+title = "Message-signaled interrupts for the GPU"
+summary = "A faster way for the GPU to get the CPU's attention. RTX 30 and newer already use it."
+notes = ["GTX 10 cards and newer handle this fine. On something older, set a restore point first."]
+for = ["desktop", "laptop"]
+risk = "care"
+proof = "documented"
+restart = "reboot"
+from = "Best Latency Tweaks.txt"
+needs = ["gpu"]
+builtin = "gpu-msi"
+
+[[tweak]]
+id = "gpu-irq"
+page = "graphics"
+section = "GPU"
+title = "High interrupt priority for the GPU"
+summary = "Asks Windows to handle the GPU's interrupts ahead of other devices."
+for = ["desktop"]
+risk = "safe"
+proof = "documented"
+restart = "reboot"
+from = "Best Latency Tweaks.txt"
+needs = ["gpu"]
+notes = ["A driver update can clear this. The app spots that and offers to put it back."]
+prune = true
+builtin = "gpu-irq"
+
+[[tweak]]
+id = "hags"
+page = "graphics"
+section = "Windows graphics settings"
+title = "Hardware-accelerated GPU scheduling"
+summary = "Lets the GPU manage its own work queue. DLSS Frame Generation needs this on."
+for = ["desktop", "laptop"]
+risk = "safe"
+proof = "documented"
+restart = "reboot"
+from = "Best Latency Tweaks.txt"
+notes = ["On Windows 11, a missing value already means on for supported cards. Undo removes the value and lets Windows decide."]
+reg = [
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers', name = "HwSchMode", on = 2 },
+]
+
+[[tweak]]
+id = "windowed-opt"
+page = "graphics"
+section = "Windows graphics settings"
+title = "Optimizations for windowed games"
+summary = "Gives windowed and borderless DirectX 10 and 11 games the same low-latency path as fullscreen."
+for = ["desktop", "laptop"]
+risk = "safe"
+proof = "documented"
+restart = "none"
+from = "Best Latency Tweaks.txt"
+needs = ["build>=22621"]
+notes = ["Restart any game that's open for it to take effect."]
+builtin = "windowed-opt"
+
+[[tweak]]
+id = "wu-drivers"
+page = "graphics"
+section = "Drivers"
+title = "Stop Windows Update from replacing drivers"
+summary = "Keeps Windows from installing its own GPU driver over yours. This is the option the repo ticks in DDU."
+for = ["desktop"]
+risk = "care"
+proof = "documented"
+restart = "none"
+from = "Best Latency Tweaks.txt"
+notes = ["This covers every driver, not just the GPU. New hardware may need its driver installed by hand."]
+prune = true
+reg = [
+  { key = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\DriverSearching', name = "SearchOrderConfig", on = 0, off = 1 },
+  { key = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate', name = "ExcludeWUDriversInQualityUpdate", on = 1 },
+]
+
+[[tweak]]
+id = "mpo-off"
+page = "graphics"
+section = "Only if you have a problem"
+title = "Turn off multiplane overlay (MPO)"
+summary = "Can fix flicker, black flashes or stutter on some monitors. If you don't have those, leave it: it can add latency."
+for = []
+risk = "care"
+proof = "confirmed"
+restart = "reboot"
+from = "Best Latency Tweaks.txt"
+notes = ["The repo's OverlayTestMode value stopped working in Windows 11 24H2. The app also sets DisableOverlays, which is what newer builds read."]
+reg = [
+  { key = 'HKLM\SOFTWARE\Microsoft\Windows\Dwm', name = "OverlayTestMode", on = 5 },
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers', name = "DisableOverlays", on = 1 },
+]
+
+[[tweak]]
+id = "tdr-off"
+page = "graphics"
+section = "Only if you have a problem"
+title = "Turn off GPU hang recovery (TDR)"
+summary = "Windows stops checking whether the GPU has frozen."
+for = []
+risk = "expert"
+proof = "documented"
+restart = "reboot"
+from = "Latency Tweaks.reg"
+warn = "When a GPU driver hangs, Windows normally resets it and you're back in a few seconds. With this on, the whole PC freezes instead."
+reg = [
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers', name = "TdrLevel", on = 0 },
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers', name = "TdrDebugMode", on = 0 },
+]
+
+# ────────────────────────────── Gaming ──────────────────────────────
+
+[[tweak]]
+id = "game-mode"
+page = "gaming"
+section = "Windows gaming features"
+title = "Game Mode"
+summary = "Windows holds back updates and background work while you play."
+for = ["desktop", "laptop"]
+risk = "safe"
+proof = "documented"
+restart = "none"
+from = "Best Latency Tweaks.txt"
+default_on = true
+notes = ["The .reg file tries to turn this off, while the written guide says to turn it on. The app follows the guide. (That .reg line never worked anyway: its key starts with \"Computer\\\", which regedit skips.)"]
+reg = [
+  { key = 'HKCU\Software\Microsoft\GameBar', name = "AutoGameModeEnabled", on = 1, off = 0, on_if_missing = true },
+  { key = 'HKCU\Software\Microsoft\GameBar', name = "AllowAutoGameMode", on = 1, off = 0, on_if_missing = true },
+]
+
+[[tweak]]
+id = "fso"
+page = "gaming"
+section = "Windows gaming features"
+title = "Fullscreen optimizations"
+summary = "Runs fullscreen games through Windows' faster modern path. Best on Windows 11 22H2 and newer."
+for = ["desktop", "laptop"]
+risk = "safe"
+proof = "documented"
+restart = "none"
+from = "Latency Tweaks.reg"
+default_on = true
+notes = ["Turning this off asks Windows to use classic exclusive fullscreen instead."]
+reg = [
+  { key = 'HKCU\System\GameConfigStore', name = "GameDVR_FSEBehavior", on = 0, off = 2, on_if_missing = true },
+  { key = 'HKCU\System\GameConfigStore', name = "GameDVR_FSEBehaviorMode", on = 0, off = 2, on_if_missing = true },
+  { key = 'HKCU\System\GameConfigStore', name = "GameDVR_HonorUserFSEBehaviorMode", on = 0, off = 1, on_if_missing = true },
+  { key = 'HKCU\System\GameConfigStore', name = "GameDVR_DXGIHonorFSEWindowsCompatible", on = 0, off = 1, on_if_missing = true },
+  { key = 'HKCU\System\GameConfigStore', name = "GameDVR_EFSEFeatureFlags", on = 0, off = 0, on_if_missing = true },
+]
+
+[[tweak]]
+id = "game-dvr"
+page = "gaming"
+section = "Xbox and Game Bar"
+title = "Turn off background game recording"
+summary = "Stops Game DVR from capturing while you play. Win+Alt+R clips won't work."
+for = ["desktop", "laptop"]
+risk = "safe"
+proof = "documented"
+restart = "signout"
+from = "Latency Tweaks.reg"
+prune = true
+reg = [
+  { key = 'HKCU\System\GameConfigStore', name = "GameDVR_Enabled", on = 0, off = 1 },
+  { key = 'HKCU\Software\Microsoft\Windows\CurrentVersion\GameDVR', name = "AppCaptureEnabled", on = 0, off = 1 },
+  { key = 'HKLM\SOFTWARE\Microsoft\PolicyManager\default\ApplicationManagement\AllowGameDVR', name = "value", on = 0, off = 1 },
+  { key = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\GameDVR', name = "AllowGameDVR", on = 0 },
+]
+
+[[tweak]]
+id = "presence-writer"
+page = "gaming"
+section = "Xbox and Game Bar"
+title = "Stop Game Bar Presence Writer"
+summary = "A small helper that starts with every game just to update your Xbox status."
+for = ["desktop", "laptop"]
+risk = "safe"
+proof = "confirmed"
+restart = "reboot"
+from = "Best Latency Tweaks.txt"
+notes = ["Windows guards this setting. The app writes it with backup and restore rights, so no ownership or permissions get changed."]
+reg = [
+  { key = 'HKLM\SOFTWARE\Microsoft\WindowsRuntime\ActivatableClassId\Windows.Gaming.GameBar.PresenceServer.Internal.PresenceWriter', name = "ActivationType", on = 0, off = 1 },
+]
+
+[[tweak]]
+id = "gamebar-remove"
+page = "gaming"
+section = "Xbox and Game Bar"
+title = "Remove Xbox Game Bar"
+summary = "Uninstalls the Game Bar overlay, so Win+G does nothing."
+for = ["desktop"]
+skip_if = ["dual-ccd-x3d"]
+risk = "care"
+proof = "documented"
+restart = "none"
+from = "Best Latency Tweaks TL;DR.txt"
+warn = "Your CPU has two core groups and only one has the extra cache. Windows uses Game Bar to put games on the right one, so removing it can cost you a lot of FPS."
+warn_if = ["dual-ccd-x3d"]
+notes = ["If Windows can't put it back by itself, undo opens its Microsoft Store page so you can click Install."]
+builtin = "gamebar"
+
+[[tweak]]
+id = "xbox-services"
+page = "gaming"
+section = "Xbox and Game Bar"
+title = "Turn off Xbox services"
+summary = "Disables the four background services behind Xbox sign-in, cloud saves, accessories and multiplayer."
+for = ["desktop", "laptop"]
+skip_if = ["xbox-app"]
+risk = "care"
+proof = "documented"
+restart = "reboot"
+from = "Latency Tweaks.reg"
+warn = "You have Xbox Gaming Services installed. Game Pass and Xbox app games can't sign in, sync saves or play online with this on."
+warn_if = ["xbox-app"]
+services = [
+  { name = "XblAuthManager", off = "manual" },
+  { name = "XblGameSave", off = "manual" },
+  { name = "XboxGipSvc", off = "manual" },
+  { name = "XboxNetApiSvc", off = "manual" },
+]
+
+# ────────────────────────────── Power ───────────────────────────────
+
+[[tweak]]
+id = "power-throttling"
+page = "power"
+section = "Power saving"
+title = "Turn off power throttling"
+summary = "Stops Windows from slowing down background programs to save power."
+for = ["desktop"]
+risk = "safe"
+proof = "confirmed"
+restart = "reboot"
+from = "Latency Tweaks.reg"
+prune = true
+notes = ["The .reg file puts this value one key too high, where Windows never looks. The app writes it to the right place."]
+reg = [
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Control\Power\PowerThrottling', name = "PowerThrottlingOff", on = 1 },
+]
+
+[[tweak]]
+id = "fast-startup"
+page = "power"
+section = "Shutdown"
+title = "Turn off Fast Startup"
+summary = "Shut Down will really shut down, so drivers and uptime start fresh every time."
+for = ["desktop", "laptop"]
+risk = "safe"
+proof = "documented"
+restart = "none"
+from = "Latency Tweaks.reg"
+reg = [
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Power', name = "HiberbootEnabled", on = 0, off = 1 },
+]
+
+[[tweak]]
+id = "hibernate"
+page = "power"
+section = "Shutdown"
+title = "Turn off hibernation"
+summary = "Frees several GB of disk space. Sleep still works, but Hibernate leaves the power menu."
+for = ["desktop"]
+risk = "safe"
+proof = "documented"
+restart = "none"
+from = "Latency Tweaks.reg"
+warn = "On a laptop, hibernation is what saves your work when the battery runs out during sleep."
+warn_unless = ["desktop"]
+builtin = "hibernate"
+
+[[tweak]]
+id = "energy-logging"
+page = "power"
+section = "Power saving"
+title = "Stop energy usage logging"
+summary = "Turns off per-app power tracking, which only matters on a battery."
+for = ["desktop"]
+risk = "safe"
+proof = "confirmed"
+restart = "reboot"
+from = "Latency Tweaks.reg"
+reg = [
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Control\Power\EnergyEstimation\TaggedEnergy', name = "DisableTaggedEnergyLogging", on = 1, off = 0 },
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Control\Power\EnergyEstimation\TaggedEnergy', name = "TelemetryMaxApplication", on = 0, off = 250 },
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Control\Power\EnergyEstimation\TaggedEnergy', name = "TelemetryMaxTagPerApplication", on = 0, off = 50 },
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Control\Power', name = "EventProcessorEnabled", on = 0 },
+]
+
+# ───────────────────────── Memory & security ────────────────────────
+
+[[tweak]]
+id = "memory-compression"
+page = "memory"
+section = "Memory"
+title = "Turn off memory compression"
+summary = "Windows squeezes unused memory to save space, which costs CPU time. With 16 GB or more you don't need it."
+for = ["desktop", "laptop"]
+tick_if = ["ram-16"]
+risk = "safe"
+proof = "documented"
+restart = "reboot"
+from = "Disable Memory Compression.bat"
+builtin = "memory-compression"
+
+[[tweak]]
+id = "paging-executive"
+page = "memory"
+section = "Memory"
+title = "Keep Windows itself in RAM"
+summary = "Stops core Windows code from being moved to the page file on your disk."
+for = ["desktop", "laptop"]
+tick_if = ["ram-16"]
+risk = "safe"
+proof = "confirmed"
+restart = "reboot"
+from = "Latency Tweaks.reg"
+reg = [
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management', name = "DisablePagingExecutive", on = 1, off = 0 },
+]
+
+[[tweak]]
+id = "core-isolation"
+page = "memory"
+section = "Trades security for speed"
+title = "Turn off memory integrity (core isolation)"
+summary = "Removes a layer of driver protection that costs some performance."
+for = []
+risk = "expert"
+proof = "documented"
+restart = "reboot"
+from = "Latency Tweaks.reg"
+warn = "This makes it easier for malware to get into the core of Windows. Some games also want it on: Valorant and FACEIT ask for memory integrity on certain PCs and accounts."
+builtin = "hvci"
+
+[[tweak]]
+id = "hypervisor-off"
+page = "memory"
+section = "Trades security for speed"
+title = "Turn off the Windows hypervisor"
+summary = "Stops Hyper-V from loading at startup."
+for = []
+risk = "expert"
+proof = "documented"
+restart = "reboot"
+from = "Disable Memory Compression.bat"
+warn = "WSL 2, Docker, Hyper-V, Windows Sandbox and most Android emulators won't run with this on, and it takes memory integrity down with it."
+bcd = [{ element = "hypervisorlaunchtype", on = "off", off = "auto" }]
+
+[[tweak]]
+id = "cpu-mitigations"
+page = "memory"
+section = "Trades security for speed"
+title = "Turn off CPU security fixes"
+summary = "Skips the Spectre, Meltdown and Downfall fixes. Older Intel chips gain the most; newer CPUs gain little."
+for = []
+risk = "expert"
+proof = "documented"
+restart = "reboot"
+from = "Latency Tweaks.reg"
+warn = "With these fixes off, a bad program or web page could read passwords and other secrets out of memory. Only do this on a PC you use just for gaming."
+reg = [
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management', name = "FeatureSettingsOverride", on = 0x02000003, accept = [3] },
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management', name = "FeatureSettingsOverrideMask", on = 3 },
+]
+
+# ───────────────────────────── Network ──────────────────────────────
+
+[[tweak]]
+id = "ipv4-first"
+page = "network"
+section = "Windows networking"
+title = "Prefer IPv4 over IPv6"
+summary = "IPv6 stays on, but Windows tries IPv4 first."
+for = ["desktop", "laptop"]
+risk = "safe"
+proof = "documented"
+restart = "reboot"
+from = "Latency Tweaks.reg"
+reg = [
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters', name = "DisabledComponents", on = 0x20 },
+]
+
+[[tweak]]
+id = "tcp-timestamps"
+page = "network"
+section = "Windows networking"
+title = "Leave timestamps out of TCP packets"
+summary = "Saves 12 bytes per packet. Most games use UDP, so this mainly touches downloads."
+for = ["desktop", "laptop"]
+risk = "safe"
+proof = "community"
+restart = "reboot"
+from = "Latency Tweaks.reg"
+reg = [
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters', name = "Tcp1323Opts", on = 1 },
+]
+
+[[tweak]]
+id = "net-throttle"
+page = "network"
+section = "Windows networking"
+title = "Leave network throttling at the Windows setting"
+summary = "Other tweak tools switch this off. Tests by GamingPCSetup found that makes network driver latency worse, so 10 is the one to keep."
+for = ["desktop", "laptop"]
+risk = "safe"
+proof = "confirmed"
+restart = "reboot"
+from = "Latency Tweaks.reg"
+default_on = true
+reg = [
+  { key = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile', name = "NetworkThrottlingIndex", on = 10, off = 0xFFFFFFFF, on_if_missing = true },
+]
+
+[[tweak]]
+id = "nic-power"
+page = "network"
+section = "Ethernet adapter"
+title = "Turn off Ethernet power saving"
+summary = "Switches off Energy Efficient Ethernet, Green Ethernet and the low-power modes your adapter has."
+for = ["desktop"]
+risk = "safe"
+proof = "documented"
+restart = "reboot"
+from = "Best Latency Tweaks.txt"
+needs = ["ethernet"]
+builtin = "nic-power"
+
+[[tweak]]
+id = "nic-buffers"
+page = "network"
+section = "Ethernet adapter"
+title = "Bigger Ethernet buffers"
+summary = "Receive buffers up to 2048 and transmit buffers up to 4096, or the most your adapter allows."
+for = ["desktop"]
+risk = "safe"
+proof = "community"
+restart = "reboot"
+from = "Best Latency Tweaks.txt"
+needs = ["ethernet"]
+builtin = "nic-buffers"
+
+[[tweak]]
+id = "nic-offload"
+page = "network"
+section = "Ethernet adapter"
+title = "Turn off network offloading"
+summary = "Makes your CPU handle checksums and packet splitting instead of the network chip."
+for = []
+risk = "care"
+proof = "community"
+restart = "reboot"
+from = "Best Latency Tweaks.txt"
+needs = ["ethernet"]
+notes = ["Microsoft's low-latency guide says the opposite: leave offloads on. Try both and keep what tests better on your adapter."]
+builtin = "nic-offload"
+
+[[tweak]]
+id = "delivery-opt"
+page = "network"
+section = "Windows networking"
+title = "Don't share updates with other PCs"
+summary = "Stops Windows from using your upload to send updates to other people."
+for = ["desktop", "laptop"]
+risk = "safe"
+proof = "documented"
+restart = "none"
+from = "extra"
+prune = true
+reg = [
+  { key = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization', name = "DODownloadMode", on = 0 },
+]
+
+# ────────────────────────── Windows & privacy ───────────────────────
+
+[[tweak]]
+id = "nvidia-telemetry"
+page = "windows"
+section = "Telemetry"
+title = "Turn off NVIDIA telemetry"
+summary = "Opts out of NVIDIA's usage reports and disables the reporting tasks and service if your driver still has them."
+for = ["desktop", "laptop"]
+risk = "safe"
+proof = "documented"
+restart = "none"
+from = "Disable Nvidia telemetry 10.2024.bat"
+needs = ["nvidia"]
+prune = true
+builtin = "nv-telemetry"
+notes = ["Installed your driver with NVCleanstall and telemetry off? Then this shows \"Already set\", because there's nothing left to turn off.", "The original script also uninstalls NVIDIA's telemetry package, which can't be undone, so the app leaves that part out. New drivers don't include it."]
+reg = [
+  { key = 'HKLM\SOFTWARE\NVIDIA Corporation\NvControlPanel2\Client', name = "OptInOrOutPreference", on = 0 },
+  { key = 'HKLM\SOFTWARE\NVIDIA Corporation\Global\FTS', name = "EnableRID44231", on = 0 },
+  { key = 'HKLM\SOFTWARE\NVIDIA Corporation\Global\FTS', name = "EnableRID64640", on = 0 },
+  { key = 'HKLM\SOFTWARE\NVIDIA Corporation\Global\FTS', name = "EnableRID66610", on = 0 },
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Services\nvlddmkm\Global\Startup', name = "SendTelemetryData", on = 0 },
+]
+services = [{ name = "NvTelemetryContainer", off = "auto" }]
+tasks = [
+  '\NvTmRep_{B2FE1952-0186-46C3-BAEC-A80AA35AC5B8}',
+  '\NvTmRepOnLogon_{B2FE1952-0186-46C3-BAEC-A80AA35AC5B8}',
+  '\NvTmMon_{B2FE1952-0186-46C3-BAEC-A80AA35AC5B8}',
+]
+
+[[tweak]]
+id = "office-telemetry"
+page = "windows"
+section = "Telemetry"
+title = "Turn off Office telemetry"
+summary = "Stops Outlook, Word and the rest from logging and uploading usage data."
+for = ["desktop", "laptop"]
+risk = "safe"
+proof = "documented"
+restart = "none"
+from = "Disable Microsoft Office Telemetry.bat"
+needs = ["office"]
+prune = true
+reg = [
+  { key = 'HKCU\SOFTWARE\Microsoft\Office\15.0\Outlook\Options\Mail', name = "EnableLogging", on = 0 },
+  { key = 'HKCU\SOFTWARE\Microsoft\Office\16.0\Outlook\Options\Mail', name = "EnableLogging", on = 0 },
+  { key = 'HKCU\SOFTWARE\Microsoft\Office\15.0\Outlook\Options\Calendar', name = "EnableCalendarLogging", on = 0 },
+  { key = 'HKCU\SOFTWARE\Microsoft\Office\16.0\Outlook\Options\Calendar', name = "EnableCalendarLogging", on = 0 },
+  { key = 'HKCU\SOFTWARE\Microsoft\Office\15.0\Word\Options', name = "EnableLogging", on = 0 },
+  { key = 'HKCU\SOFTWARE\Microsoft\Office\16.0\Word\Options', name = "EnableLogging", on = 0 },
+  { key = 'HKCU\SOFTWARE\Policies\Microsoft\Office\15.0\OSM', name = "EnableLogging", on = 0 },
+  { key = 'HKCU\SOFTWARE\Policies\Microsoft\Office\16.0\OSM', name = "EnableLogging", on = 0 },
+  { key = 'HKCU\SOFTWARE\Policies\Microsoft\Office\15.0\OSM', name = "EnableUpload", on = 0 },
+  { key = 'HKCU\SOFTWARE\Policies\Microsoft\Office\16.0\OSM', name = "EnableUpload", on = 0 },
+  { key = 'HKCU\SOFTWARE\Microsoft\Office\Common\ClientTelemetry', name = "DisableTelemetry", on = 1 },
+  { key = 'HKCU\SOFTWARE\Microsoft\Office\16.0\Common\ClientTelemetry', name = "DisableTelemetry", on = 1 },
+  { key = 'HKCU\SOFTWARE\Microsoft\Office\Common\ClientTelemetry', name = "VerboseLogging", on = 0 },
+  { key = 'HKCU\SOFTWARE\Microsoft\Office\16.0\Common\ClientTelemetry', name = "VerboseLogging", on = 0 },
+  { key = 'HKCU\SOFTWARE\Microsoft\Office\15.0\Common', name = "QMEnable", on = 0 },
+  { key = 'HKCU\SOFTWARE\Microsoft\Office\16.0\Common', name = "QMEnable", on = 0 },
+  { key = 'HKCU\SOFTWARE\Microsoft\Office\15.0\Common\Feedback', name = "Enabled", on = 0 },
+  { key = 'HKCU\SOFTWARE\Microsoft\Office\16.0\Common\Feedback', name = "Enabled", on = 0 },
+]
+tasks = [
+  '\Microsoft\Office\OfficeTelemetryAgentFallBack',
+  '\Microsoft\Office\OfficeTelemetryAgentFallBack2016',
+  '\Microsoft\Office\OfficeTelemetryAgentLogOn',
+  '\Microsoft\Office\OfficeTelemetryAgentLogOn2016',
+  '\Microsoft\Office\Office 15 Subscription Heartbeat',
+]
+
+[[tweak]]
+id = "win-telemetry"
+page = "windows"
+section = "Telemetry"
+title = "Turn off Windows telemetry"
+summary = "Stops the diagnostics service, ad tracking, feedback pop-ups and the Compatibility Appraiser scans."
+for = ["desktop", "laptop"]
+risk = "safe"
+proof = "documented"
+restart = "none"
+from = "extra"
+prune = true
+notes = ["The repo does this with O&O ShutUp10++, WPD and privacy.sexy. This covers the main ones without leaving the app."]
+reg = [
+  { key = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\DataCollection', name = "AllowTelemetry", on = 0 },
+  { key = 'HKCU\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo', name = "Enabled", on = 0, off = 1 },
+  { key = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Privacy', name = "TailoredExperiencesWithDiagnosticDataEnabled", on = 0 },
+  { key = 'HKCU\Software\Microsoft\Siuf\Rules', name = "NumberOfSIUFInPeriod", on = 0 },
+]
+services = [
+  { name = "DiagTrack", off = "auto" },
+  { name = "dmwappushservice", off = "manual" },
+]
+tasks = [
+  '\Microsoft\Windows\Application Experience\Microsoft Compatibility Appraiser',
+  '\Microsoft\Windows\Customer Experience Improvement Program\Consolidator',
+  '\Microsoft\Windows\Customer Experience Improvement Program\UsbCeip',
+]
+
+[[tweak]]
+id = "recall-off"
+page = "windows"
+section = "Telemetry"
+title = "Turn off Windows Recall"
+summary = "Stops Windows from taking snapshots of your screen on Copilot+ PCs."
+for = ["desktop", "laptop"]
+risk = "safe"
+proof = "documented"
+restart = "signout"
+from = "Best Latency Tweaks.txt"
+needs = ["build>=26100"]
+prune = true
+reg = [
+  { key = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsAI', name = "DisableAIDataAnalysis", on = 1 },
+  { key = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsAI', name = "AllowRecallEnablement", on = 0 },
+]
+
+[[tweak]]
+id = "media-player"
+page = "windows"
+section = "Telemetry"
+title = "Turn off Media Player usage reports"
+summary = "Stops Windows Media Player Legacy from sending what you play to Microsoft."
+for = ["desktop", "laptop"]
+risk = "safe"
+proof = "documented"
+restart = "none"
+from = "Latency Tweaks.reg"
+prune = true
+notes = ["This line in the .reg file never worked: its key starts with \"Computer\\\", which regedit skips. The app writes it correctly."]
+reg = [
+  { key = 'HKCU\Software\Microsoft\MediaPlayer\Preferences', name = "UsageTracking", on = 0 },
+]
+
+[[tweak]]
+id = "time-stamp"
+page = "windows"
+section = "Background activity"
+title = "Stop the \"still running\" time stamps"
+summary = "Windows keeps saving the current time to the registry so it can tell when it crashed. This stops the writes."
+for = ["desktop", "laptop"]
+risk = "safe"
+proof = "documented"
+restart = "reboot"
+from = "Latency Tweaks.reg"
+reg = [
+  { key = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Reliability', name = "TimeStampInterval", on = 0, off = 1 },
+]
+
+[[tweak]]
+id = "edge-background"
+page = "windows"
+section = "Background activity"
+title = "Stop Edge from running in the background"
+summary = "Turns off Startup Boost and background mode, so Edge only runs when you open it."
+for = ["desktop", "laptop"]
+risk = "safe"
+proof = "documented"
+restart = "none"
+from = "extra"
+prune = true
+reg = [
+  { key = 'HKLM\SOFTWARE\Policies\Microsoft\Edge', name = "StartupBoostEnabled", on = 0 },
+  { key = 'HKLM\SOFTWARE\Policies\Microsoft\Edge', name = "BackgroundModeEnabled", on = 0 },
+]
+
+[[tweak]]
+id = "store-background"
+page = "windows"
+section = "Background activity"
+title = "Stop Store apps from running in the background"
+summary = "Saves some CPU and memory. Phone Link and other Store apps won't notify you while they're closed."
+notes = ["Turn it back off if alarms, mail or chat notifications stop showing up."]
+for = []
+risk = "care"
+proof = "documented"
+restart = "signout"
+from = "extra"
+prune = true
+reg = [
+  { key = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy', name = "LetAppsRunInBackground", on = 2 },
+]
+
+[[tweak]]
+id = "widgets"
+page = "windows"
+section = "Background activity"
+title = "Turn off Widgets"
+summary = "Removes the Widgets button and the web processes behind it."
+for = []
+risk = "safe"
+proof = "documented"
+restart = "signout"
+from = "Best Latency Tweaks.txt"
+prune = true
+reg = [
+  { key = 'HKLM\SOFTWARE\Policies\Microsoft\Dsh', name = "AllowNewsAndInterests", on = 0 },
+]
+
+[[tweak]]
+id = "start-web"
+page = "windows"
+section = "Desktop"
+title = "No web results in Start search"
+summary = "Start only searches your PC, which also makes it faster."
+for = []
+risk = "safe"
+proof = "documented"
+restart = "signout"
+from = "Best Latency Tweaks.txt"
+prune = true
+reg = [
+  { key = 'HKCU\Software\Policies\Microsoft\Windows\Explorer', name = "DisableSearchBoxSuggestions", on = 1 },
+]
+
+[[tweak]]
+id = "menu-delay"
+page = "windows"
+section = "Desktop"
+title = "Open menus instantly"
+summary = "Removes the 0.4 second wait before submenus open."
+for = ["desktop", "laptop"]
+risk = "safe"
+proof = "documented"
+restart = "signout"
+from = "extra"
+reg = [
+  { key = 'HKCU\Control Panel\Desktop', name = "MenuShowDelay", on = "0", off = "400" },
+]
+
+[[tweak]]
+id = "transparency"
+page = "windows"
+section = "Desktop"
+title = "Turn off transparency effects"
+summary = "Solid taskbar and menus. Saves a little GPU work."
+for = []
+risk = "safe"
+proof = "documented"
+restart = "none"
+from = "extra"
+reg = [
+  { key = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize', name = "EnableTransparency", on = 0, off = 1 },
+]
+
+[[tweak]]
+id = "browser-gpu"
+page = "windows"
+section = "Apps that use the GPU"
+title = "Turn off GPU acceleration in Chrome and Edge"
+summary = "Keeps browsers off your GPU while you game. Videos will use more CPU instead."
+for = []
+risk = "care"
+proof = "documented"
+restart = "none"
+from = "Best Latency Tweaks.txt"
+prune = true
+notes = ["Both browsers will say \"Managed by your organization\" while this is on. That's normal for settings made this way."]
+reg = [
+  { key = 'HKLM\SOFTWARE\Policies\Google\Chrome', name = "HardwareAccelerationModeEnabled", on = 0 },
+  { key = 'HKLM\SOFTWARE\Policies\Microsoft\Edge', name = "HardwareAccelerationModeEnabled", on = 0 },
+]
+
+[[tweak]]
+id = "discord-gpu"
+page = "windows"
+section = "Apps that use the GPU"
+title = "Turn off GPU acceleration in Discord"
+summary = "Same idea for Discord. Close Discord first, or it will undo the change."
+notes = ["Discord may feel less smooth, and streaming your screen uses more CPU."]
+for = []
+risk = "care"
+proof = "documented"
+restart = "none"
+from = "Best Latency Tweaks.txt"
+needs = ["discord"]
+builtin = "discord-gpu"
+
+# ─────────────────────────────── Legacy ─────────────────────────────
+# Values from the repo that Windows 11 doesn't appear to read. Kept so people can find and remove them.
+
+[[tweak]]
+id = "legacy-irq-timer"
+page = "legacy"
+section = "Values Windows 11 doesn't read"
+title = "IRQ0 and IRQ8 priority"
+summary = "The Windows 11 kernel reads only one value from this key, Win32PrioritySeparation. The IRQ ones aren't on its list."
+for = []
+risk = "safe"
+proof = "none"
+restart = "reboot"
+from = "Latency Tweaks.reg"
+reg = [
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Control\PriorityControl', name = "IRQ0Priority", on = 1 },
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Control\PriorityControl', name = "IRQ8Priority", on = 1 },
+]
+
+[[tweak]]
+id = "legacy-irq-gpu"
+page = "legacy"
+section = "Values Windows 11 doesn't read"
+title = "GPU IRQ priority (IRQ4294967…Priority)"
+summary = "Same story as above. Use \"High interrupt priority for the GPU\" on the Graphics page instead."
+for = []
+risk = "safe"
+proof = "none"
+restart = "reboot"
+from = "BasicUpdates.md"
+needs = ["gpu"]
+builtin = "legacy-gpu-irq"
+
+[[tweak]]
+id = "legacy-priority-extras"
+page = "legacy"
+section = "Values Windows 11 doesn't read"
+title = "Extra PriorityControl values"
+summary = "Four of these are real settings, but Windows reads them from other keys. The other three don't exist in Windows 11."
+for = []
+risk = "safe"
+proof = "none"
+restart = "reboot"
+from = "Latency Tweaks.reg"
+reg = [
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Control\PriorityControl', name = "ForegroundBoost", on = 1 },
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Control\PriorityControl', name = "ThreadBoostType", on = 2 },
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Control\PriorityControl', name = "ThreadSchedulingModel", on = 1 },
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Control\PriorityControl', name = "AdjustDpcThreshold", on = 0x320 },
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Control\PriorityControl', name = "DeepIoCoalescingEnabled", on = 1 },
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Control\PriorityControl', name = "IdealDpcRate", on = 0x320 },
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Control\PriorityControl', name = "SchedulerAssistThreadFlagOverride", on = 1 },
+]
+
+[[tweak]]
+id = "legacy-dpc-names"
+page = "legacy"
+section = "Values Windows 11 doesn't read"
+title = "MaximumDpcQueueDepth and UnlimitDpcQueue"
+summary = "Windows has a setting like the first one, but it's named DpcQueueDepth. The second doesn't exist."
+for = []
+risk = "safe"
+proof = "none"
+restart = "reboot"
+from = "Latency Tweaks.reg"
+reg = [
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\kernel', name = "MaximumDpcQueueDepth", on = 1 },
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\kernel', name = "UnlimitDpcQueue", on = 1 },
+]
+
+[[tweak]]
+id = "legacy-system-cache"
+page = "legacy"
+section = "Values Windows 11 doesn't read"
+title = "Large system cache"
+summary = "Meant for old file servers. The Windows 11 kernel no longer looks for it."
+for = []
+risk = "safe"
+proof = "none"
+restart = "reboot"
+from = "Latency Tweaks.reg"
+reg = [
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management', name = "LargeSystemCache", on = 1, off = 0 },
+]
+
+[[tweak]]
+id = "legacy-mmcss-alwayson"
+page = "legacy"
+section = "Values Windows 11 doesn't read"
+title = "Multimedia scheduler AlwaysOn"
+summary = "Existed in Windows 7 and 8. It was gone by Windows 10."
+for = []
+risk = "safe"
+proof = "none"
+restart = "reboot"
+from = "Latency Tweaks.reg"
+reg = [
+  { key = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile', name = "AlwaysOn", on = 1 },
+]
+
+[[tweak]]
+id = "legacy-power-throttling"
+page = "legacy"
+section = "Values Windows 11 doesn't read"
+title = "PowerThrottlingOff in the wrong key"
+summary = "A real setting, one key too high. The Power page has the working version."
+for = []
+risk = "safe"
+proof = "none"
+restart = "reboot"
+from = "Latency Tweaks.reg"
+reg = [
+  { key = 'HKLM\SYSTEM\CurrentControlSet\Control\Power', name = "PowerThrottlingOff", on = 1 },
+]

@@ -1,0 +1,404 @@
+# Things a program can't (or shouldn't) do for you. Each one becomes a card with steps and buttons.
+#
+#   actions:  open = "https://..." or "ms-settings:..."   opens a page
+#             run = ["taskmgr.exe"]                       starts something that ships with Windows
+#             terminal = "winget upgrade"                 runs in an admin PowerShell window
+#             copy = "text"                               copies text
+#             app = "bios"                                something the app does itself
+
+# ───────────────────────────── Hardware ─────────────────────────────
+
+[[guide]]
+id = "bios"
+group = "Hardware"
+icon = "cpu"
+title = "BIOS settings"
+why = "Some of the biggest wins live here, and no Windows program can change them for you."
+from = "Best Latency Tweaks.txt"
+warn = "Playing Fortnite tournaments, Valorant, FACEIT, Battlefield 6 or Call of Duty? Leave Secure Boot, TPM and IOMMU on. Their anti-cheats check for some or all of them."
+steps = [
+  "Take a photo of each page before you change it, so you can always go back.",
+  "Click \"Restart into BIOS\" below.",
+  "Search for each setting from the lists. Skip any your board doesn't have.",
+  "Save and exit. If the PC won't start, use your board's Clear CMOS button or jumper.",
+]
+notes = [
+  "If your drive uses BitLocker or device encryption, save your recovery key first. Changing TPM or Secure Boot makes Windows ask for it.",
+  "Change the two DDR5 settings together. Turning off Power Down Mode while Memory Context Restore is on can blue screen or freeze the PC.",
+]
+actions = [
+  { label = "Restart into BIOS", app = "bios" },
+  { label = "Find my BitLocker key", open = "https://aka.ms/myrecoverykey" },
+]
+
+[[guide.tables]]
+title = "Good for everyone"
+rows = [
+  ["Memory profile (XMP / EXPO)", "On"],
+  ["Resizable BAR", "Enabled"],
+  ["C-states, Global C-State Control", "Disabled"],
+  ["DF Cstates", "Disabled"],
+  ["ECO Mode", "Disabled"],
+  ["Spread Spectrum", "Disabled"],
+  ["Fast Boot", "Disabled"],
+  ["CSM", "Disabled"],
+]
+
+[[guide.tables]]
+title = "Only if you don't use it"
+rows = [
+  ["Bluetooth, Wi-Fi, WAN Radio", "Disabled"],
+  ["Integrated graphics (iGPU)", "Disabled"],
+  ["Thunderbolt Support", "Disabled"],
+  ["HDMI 2.0 Support", "Disabled"],
+  ["RGB LED", "Disabled"],
+]
+
+[[guide.tables]]
+title = "Breaks some anti-cheats, virtual machines or security"
+rows = [
+  ["Secure Boot", "Disabled"],
+  ["TPM / fTPM, Pluton, Security Device Support", "Disabled"],
+  ["IOMMU", "Disabled"],
+  ["SVM / Virtualization", "Disabled"],
+  ["TSME, SMEE", "Disabled"],
+]
+
+[[guide.tables]]
+title = "ASRock AM5 boards"
+rows = [
+  ["DRAM Performance Mode", "Aggressive (see note)"],
+  ["VSOC and VDDP", "Try 1.20 V and 1.10 V, then test"],
+  ["Memory Context Restore", "Disabled, together with the next one"],
+  ["Power Down Mode", "Disabled, together with the one above"],
+  ["Data Scramble", "Disabled"],
+  ["PSS Support", "Disabled"],
+  ["ACPI _CST C1 Declaration", "Disabled"],
+  ["Power Supply Idle Control", "Typical Current Idle"],
+  ["CPPC Dynamic Preferred Cores", "Auto, or Frequency without Process Lasso"],
+  ["SoC/Uncore OC Mode", "Enabled"],
+  ["Base Clock Control Mode", "CPU Clock Overclocking"],
+  ["Auto Driver Installer", "Disabled"],
+  ["Setup Prompt Timeout", "1"],
+]
+note = "Aggressive sets VSOC to 1.3 V, which is more than you need. That's why the next row brings it down."
+
+[[guide]]
+id = "monitor"
+group = "Hardware"
+icon = "monitor"
+title = "Monitor"
+why = "Your monitor's own settings and refresh rate change delay more than most Windows tweaks."
+from = "Monitor_Latency_Guide.txt"
+steps = [
+  "Open your monitor's menu with its buttons. Turn on Game Mode if it has one.",
+  "Set Overdrive (OD) to the highest level. If moving things leave a trail behind them, go down one step.",
+  "In Windows, open Advanced display and pick the highest refresh rate.",
+  "Want to go further? Watch the CRU video to trim your monitor's timings.",
+]
+notes = ["CRU changes can leave you with a black screen. Keep the restart-only.exe and reset-all.exe files from its download handy."]
+actions = [
+  { label = "Open Advanced display", open = "ms-settings:display-advanced" },
+  { label = "Watch the CRU video", open = "https://www.youtube.com/watch?v=yq4zXrIJm44" },
+  { label = "Get CRU", open = "https://www.monitortests.com/forum/Thread-Custom-Resolution-Utility-CRU" },
+]
+
+[[guide]]
+id = "mouse"
+group = "Hardware"
+icon = "mouse"
+title = "Mouse"
+why = "These are saved on the mouse itself, so you change them in the mouse maker's software."
+from = "Best Latency Tweaks TL;DR.txt"
+steps = [
+  "Open your mouse's software or web page.",
+  "Turn Motion Sync off.",
+  "Set the polling rate to 1000 Hz.",
+  "Plug it in with a cable if you want the lowest delay. The difference is tiny.",
+]
+
+[[guide]]
+id = "controller"
+group = "Hardware"
+icon = "gamepad"
+title = "PS5 controller at 1000 Hz"
+why = "A wired DualSense normally checks in 250 times a second. hidusbf raises that to 1000."
+from = "Best Latency Tweaks.txt"
+warn = "hidusbf adds a filter driver to Windows. Some anti-cheats may not like it, so check your game's rules first."
+steps = [
+  "Plug the controller in with a USB cable.",
+  "Download hidusbf from its GitHub page, extract it and run Setup.exe.",
+  "Pick \"All\" in the list, then select your controller.",
+  "Tick \"Filter On Device\" and choose 1000.",
+  "Click Install Service, then Restart. The Rate column should show about 1000.",
+]
+notes = ["To undo it, untick \"Filter On Device\", click Restart, then uninstall the service in the same program."]
+actions = [{ label = "Get hidusbf", open = "https://github.com/LordOfMice/hidusbf" }]
+
+# ────────────────────────────── NVIDIA ──────────────────────────────
+
+[[guide]]
+id = "nvcp"
+group = "NVIDIA"
+icon = "gpu"
+title = "NVIDIA Control Panel leftovers"
+why = "The NVIDIA profile page sets nearly everything. These few are saved per monitor, so they have to be clicked."
+from = "Best Latency Tweaks.txt"
+needs = ["nvidia"]
+steps = [
+  "Change resolution: pick your monitor and its highest refresh rate.",
+  "Adjust video color settings: choose \"With the NVIDIA settings\", open Advanced, and set Dynamic range to Full (0-255).",
+  "Right there, tick \"Override to reference mode\". The guide calls this one a major latency improvement.",
+  "Adjust desktop size and position: No scaling, perform scaling on Display, and tick \"Override the scaling mode\".",
+  "Configure Surround, PhysX: set PhysX to your GPU.",
+  "Adjust video image settings: Edge enhancement 0%, Noise reduction 0%, and Super resolution off.",
+  "Manage 3D settings > Program Settings: check that dwm.exe and explorer.exe both use the global power setting.",
+]
+actions = [{ label = "Open NVIDIA Control Panel", app = "nvcp" }]
+
+# ─────────────────────────────── AMD ────────────────────────────────
+
+[[guide]]
+id = "amd-settings"
+group = "AMD"
+icon = "gpu"
+title = "AMD Software settings"
+why = "The same ideas as the NVIDIA profile, under AMD's names. AMD's settings have to be clicked in its own app."
+from = "extra"
+needs = ["amd"]
+steps = [
+  "Open AMD Software from the Start menu. If it isn't there, the driver was installed without it.",
+  "Type \"Graphics\" in its search box and open Graphics Settings.",
+  "Pick the Custom profile, then set everything in the list. The last three are behind Advanced.",
+]
+notes = [
+  "To undo all of it, pick the Default profile on that same page.",
+  "A driver update can reset these, so check them again after one.",
+  "Like how FreeSync looks? Leave it on. Turning it off on the Display page cuts a little delay, but you may see tearing.",
+]
+
+[[guide.tables]]
+title = "Global Graphics"
+rows = [
+  ["Radeon Anti-Lag", "Enabled"],
+  ["Radeon Chill", "Disabled. It lowers your FPS and turns Anti-Lag off"],
+  ["Radeon Boost", "Disabled. It lowers the resolution while you move"],
+  ["Radeon Enhanced Sync", "Disabled"],
+  ["Wait for Vertical Refresh", "Always off"],
+  ["Frame Rate Target Control", "Disabled"],
+  ["Texture Filtering Quality", "Performance"],
+  ["Surface Format Optimization", "Enabled"],
+]
+
+# ───────────────────────────── Programs ─────────────────────────────
+
+[[guide]]
+id = "affinity"
+group = "Programs"
+icon = "circuitry"
+title = "Interrupt affinity"
+why = "Gives your GPU and USB controller their own CPU threads, so they don't wait in line behind each other."
+from = "Best Latency Tweaks.txt"
+warn = "A wrong pick here can make things worse. Write down what you change and test after each step."
+steps = [
+  "Download GoInterruptPolicy and run it as administrator.",
+  "Find your USB xHCI controller. Give it 2 threads that nothing else is using.",
+  "Find your GPU. Give it 2 different threads.",
+  "Stay off CPU 0, since Windows does most of its own work there.",
+  "Restart the PC.",
+]
+notes = ["To undo it, set the device back to the default policy in the same tool."]
+actions = [{ label = "Get GoInterruptPolicy", open = "https://github.com/spddl/GoInterruptPolicy" }]
+
+[[guide]]
+id = "process-lasso"
+group = "Programs"
+icon = "sliders"
+title = "Process Lasso"
+why = "Keeps background programs from slowing down your game, and can switch to a calmer power plan when you walk away."
+from = "Best Latency Tweaks.txt"
+steps = [
+  "Install Process Lasso. The free version covers most of this.",
+  "Main menu: turn on ProBalance and SmartTrim.",
+  "Options > Control > Disallowed Processes: add gamebarpresencewriter.exe and iexplore.exe.",
+  "Right-click your game: tick \"Induce performance mode\" and \"Exclude from ProBalance\".",
+  "Turn on IdleSaver to leave the high-performance plan when nobody's at the PC.",
+]
+notes = [
+  "It can also set the timer resolution (Pro, or during the trial). The timer tool on the Latency page can fill that in for you.",
+  "Check its Actions log once in a while. If something keeps getting blocked, it may be starting itself over and over.",
+]
+actions = [{ label = "Get Process Lasso", open = "https://bitsum.com/" }]
+
+[[guide]]
+id = "discord"
+group = "Programs"
+icon = "discord"
+title = "Discord"
+why = "Discord loads a lot of extras you may never use."
+from = "Best Latency Tweaks.txt"
+needs = ["discord"]
+steps = [
+  "User Settings > Data & Privacy: turn off \"Use data to improve Discord\" and \"Use data to personalize my Discord experience\".",
+  "Turn off hardware acceleration. The app can do that on the Windows & privacy page.",
+  "Want it slimmer? Discord Debloat Tool removes the modules you don't need.",
+]
+actions = [{ label = "Get Discord Debloat Tool", open = "https://github.com/NicholasBly/Discord-Debloat-Tool" }]
+
+# ────────────────────────────── Cleanup ─────────────────────────────
+
+[[guide]]
+id = "winutil"
+group = "Cleanup"
+icon = "broom"
+title = "Chris Titus WinUtil"
+why = "Sets extra Windows services to start only when needed and removes built-in junk."
+from = "Best Latency Tweaks.txt"
+warn = "WinUtil changes a few of the same settings as this app: fullscreen optimizations, network throttling and SystemResponsiveness. Come back here after and click \"Put them back\" if you see it."
+steps = [
+  "Click \"Run WinUtil\". It opens an admin PowerShell window that downloads the tool from christitus.com.",
+  "Open the Tweaks tab and click Desktop or Laptop.",
+  "Untick \"Run OO Shutup\" if you already use O&O ShutUp10++.",
+  "Tick \"Disable Teredo\" if you don't use IPv6.",
+  "Click Run Tweaks, then restart.",
+]
+actions = [
+  { label = "Run WinUtil", terminal = "irm https://christitus.com/win | iex" },
+  { label = "See the project", open = "https://github.com/ChrisTitusTech/winutil" },
+]
+
+[[guide]]
+id = "shutup10"
+group = "Cleanup"
+icon = "shield"
+title = "O&O ShutUp10++"
+why = "Turns off a long list of Windows tracking settings in one go."
+from = "Best Latency Tweaks.txt"
+steps = [
+  "Download it and run it. There's nothing to install.",
+  "Click Actions > Apply only recommended settings. Let it make a restore point.",
+  "After big Windows updates, open it again. It shows you which settings Windows changed back.",
+]
+actions = [{ label = "Get O&O ShutUp10++", open = "https://www.oo-software.com/en/shutup10" }]
+
+[[guide]]
+id = "wpd"
+group = "Cleanup"
+icon = "gauge"
+title = "WPD"
+why = "Blocks Microsoft's tracking servers in the firewall and removes built-in apps."
+from = "Best Latency Tweaks.txt"
+steps = [
+  "Download and open WPD.",
+  "Privacy: click Disable under Telemetry.",
+  "Blocker: click Block under Telemetry IPs.",
+  "Apps: pick only the ones you want gone. Don't click Delete all.",
+]
+actions = [{ label = "Get WPD", open = "https://wpd.app/" }]
+
+[[guide]]
+id = "privacy-sexy"
+group = "Cleanup"
+icon = "eye-slash"
+title = "privacy.sexy"
+why = "Lets you pick privacy scripts one by one, and has an undo for most of them."
+from = "Best Latency Tweaks.txt"
+steps = [
+  "Open the site or install the program.",
+  "Tick what you want from the lists below. Skip programs you don't have.",
+  "Run it, and save the script so you can run it again after a big Windows update.",
+]
+notes = ["If an old program starts giving \"403 forbidden\" errors, undo \"Improve network security\"."]
+actions = [{ label = "Open privacy.sexy", open = "https://privacy.sexy" }]
+
+[[guide.tables]]
+title = "Disable OS data collection"
+rows = [
+  ["Application Experience and Compatibility Framework", "Tick"],
+  ["Windows telemetry, Windows Update and search data", "Tick"],
+  ["Location access and automatic map downloads", "Tick"],
+  ["Targeted ads, cloud sync, Recall", "Tick"],
+  ["Active probing to Microsoft NCSI server", "Tick"],
+  ["Windows feedback and typing feedback", "Tick"],
+]
+
+[[guide.tables]]
+title = "Configure programs"
+rows = [
+  ["Visual Studio and VS Code data collection", "Tick"],
+  ["Microsoft Office telemetry", "Tick"],
+  ["Media player data collection", "Tick"],
+  [".NET CLI and PowerShell telemetry", "Tick"],
+]
+
+[[guide.tables]]
+title = "Security and advanced"
+rows = [
+  ["Improve network security", "Tick"],
+  ["Set time server to pool.ntp.org", "Optional"],
+]
+
+# ─────────────────────────────── Upkeep ─────────────────────────────
+
+[[guide]]
+id = "winget"
+group = "Upkeep"
+icon = "download"
+title = "Update all your programs"
+why = "Windows has a built-in updater for programs. It's one command."
+from = "BasicUpdates.md"
+steps = [
+  "Click \"See updates\" to list what's out of date.",
+  "Click \"Update everything\" to install them all.",
+  "To keep one program as it is, pin it first: winget pin add --id \"ID\"",
+]
+notes = ["Some programs put their desktop icon back or move it when they update."]
+actions = [
+  { label = "See updates", terminal = "winget upgrade" },
+  { label = "Update everything", terminal = "winget upgrade --all" },
+]
+
+[[guide]]
+id = "after-driver"
+group = "Upkeep"
+icon = "refresh"
+title = "After a graphics driver update"
+why = "A new driver wipes several tweaks."
+from = "BasicUpdates.md"
+needs = ["nvidia"]
+steps = [
+  "Open this app. If something got reset, you'll see a \"Put them back\" button at the top.",
+  "Open the NVIDIA profile page and click \"Apply best for my card\".",
+  "Do the NVIDIA Control Panel steps again if you picked a clean install.",
+  "Restart the PC.",
+]
+actions = [{ label = "Go to NVIDIA profile", app = "page:nvidia" }]
+
+[[guide]]
+id = "counters"
+group = "Upkeep"
+icon = "chart"
+title = "Rebuild performance counters"
+why = "Fixes missing or broken numbers in Task Manager and monitoring tools."
+from = "Best Latency Tweaks.txt"
+steps = ["Click the button and wait for it to say it's done. If it shows an error the first time, run it again."]
+actions = [{ label = "Rebuild counters", terminal = "& $env:SystemRoot\\System32\\lodctr.exe /R; & $env:SystemRoot\\SysWOW64\\lodctr.exe /R" }]
+
+[[guide]]
+id = "fresh-install"
+group = "Upkeep"
+icon = "windows"
+title = "Starting over with a clean Windows"
+why = "Nothing beats a fresh install if your PC has years of leftovers on it."
+from = "Best Latency Tweaks.txt"
+steps = [
+  "Back up your files, and clean the dust out of the PC while you're at it.",
+  "Make a Windows 11 USB stick with Microsoft's tool.",
+  "During setup, pick \"English (World)\" as the language. Windows then skips most of the bundled apps.",
+  "Don't connect to the internet. If setup insists, press Shift + F10 and type OOBE\\BYPASSNRO.",
+]
+notes = ["Microsoft removed the BYPASSNRO command from newer Windows 11 versions. If it does nothing, set up the USB stick with Rufus, which has an option to skip the online account."]
+actions = [
+  { label = "Get Windows 11", open = "https://www.microsoft.com/software-download/windows11" },
+  { label = "Get Rufus", open = "https://rufus.ie/" },
+]
