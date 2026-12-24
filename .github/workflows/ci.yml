@@ -1,0 +1,48 @@
+# Checks and builds every push and pull request. The finished .exe is under "Artifacts" on the run's page.
+name: Build and test
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # The version this was written and tested with, so a new Rust release can't break the build by surprise.
+  RUSTUP_TOOLCHAIN: 1.97.0
+
+jobs:
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: rustup toolchain install 1.97.0 --profile minimal --component rustfmt,clippy
+      - name: Formatting
+        run: cargo fmt --check
+      - name: Lints
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --locked
+      - name: Build
+        run: cargo build --locked --release
+      - name: Does the .exe start?
+        shell: pwsh
+        run: |
+          $p = Start-Process target\release\LatencyOptimizer.exe -ArgumentList '--report', 'report.txt' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "It stopped with code $($p.ExitCode)" }
+          Get-Content report.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: LatencyOptimizer
+          path: target/release/LatencyOptimizer.exe
+          if-no-files-found: error
