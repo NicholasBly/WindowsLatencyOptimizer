@@ -1,0 +1,27 @@
+# Turns every tweak on and back off on a real Windows machine that GitHub throws away afterwards, and
+# checks that nothing is left behind. Start it by hand: Actions > Try on real Windows > Run workflow.
+#
+# It's separate from the normal tests because a GitHub machine is a Windows Server without a graphics
+# card, so some tweaks have nothing to change there.
+name: Try on real Windows
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RUSTUP_TOOLCHAIN: 1.97.0
+
+jobs:
+  try:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: rustup toolchain install 1.97.0 --profile minimal
+      - name: Turn every tweak on and off
+        env:
+          LATENCY_TEST_REAL_CHANGES: "yes"
+        run: cargo test --locked --test windows -- --nocapture --test-threads=1
