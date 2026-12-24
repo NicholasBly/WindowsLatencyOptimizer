@@ -9,6 +9,7 @@ use crate::engine::Status;
 use crate::hw::Vendor;
 use crate::power::Pick;
 use crate::priority;
+use crate::setup::Loaded;
 use egui::{
     Align, Color32, CornerRadius, CursorIcon, Frame, Layout, Margin, RichText, ScrollArea, Sense, StrokeKind, Ui, vec2,
 };
@@ -20,7 +21,6 @@ const CREDITS: &str =
 
 impl App {
     pub(super) fn overview(&mut self, ui: &mut Ui, v: &View) {
-        self.reset_banner(ui, v);
         if !v.hw.is_windows_11() {
             callout(ui, icon::WARNING, AMBER, |ui| {
                 ui.label(strong("This app is made for Windows 11"));
@@ -74,37 +74,6 @@ impl App {
         ui.add_space(4.0);
         let thanks = RichText::new(CREDITS).font(body(12.0)).color(FAINT);
         ui.add(egui::Label::new(thanks).wrap());
-    }
-
-    /// Shown when a driver or Windows update undid something that was turned on here.
-    fn reset_banner(&mut self, ui: &mut Ui, v: &View) {
-        if v.reset.is_empty() {
-            return;
-        }
-        callout(ui, icon::ARROWS_CLOCKWISE, AMBER, |ui| {
-            let n = v.reset.len();
-            let what = if n == 1 { "1 tweak got reset".to_string() } else { format!("{n} tweaks got reset") };
-            let it = if n == 1 { "it" } else { "them" };
-            ui.label(strong(format!("{what} since you turned {it} on")));
-            let names: Vec<&str> = v.reset.iter().take(4).map(|r| r.title.as_str()).collect();
-            let more = if n > 4 { format!(", and {} more", n - 4) } else { String::new() };
-            ui.add(
-                egui::Label::new(muted(format!(
-                    "{}{more}. Driver updates, Windows updates and other tweak tools do this.",
-                    names.join(", ")
-                )))
-                .wrap(),
-            );
-            ui.horizontal(|ui| {
-                if button(ui, "", "Put them back", Look::Primary).clicked() {
-                    self.send(Job::PutBack);
-                }
-                if button(ui, "", "Leave them off", Look::Plain).clicked() {
-                    self.send(Job::LeaveReset);
-                }
-            });
-        });
-        ui.add_space(18.0);
     }
 
     fn your_pc(&mut self, ui: &mut Ui, v: &View) {
@@ -186,6 +155,10 @@ impl App {
                 if button(ui, icon::CHECK, "Review and apply", Look::Primary).clicked() {
                     let review = self.review(v);
                     self.popup = Some(Popup::Review(review));
+                }
+                let export = button(ui, icon::EXPORT, "Export my setup", Look::Plain);
+                if export.on_hover_text("Saves everything that's on to a .reg file, for a fresh Windows").clicked() {
+                    self.send(Job::ExportSetup);
                 }
             });
         });
@@ -309,6 +282,98 @@ pub(super) fn undo_everything() -> Popup {
     }
 }
 
+/// A row with a tick box, for the lists you go through before something big.
+fn tick_row(ui: &mut Ui, on: &mut bool, title: &str, note: &str, risk: Risk) {
+    row(ui, |ui| {
+        let r = ui
+            .horizontal_top(|ui| {
+                if tick(ui, *on, title).clicked() {
+                    *on = !*on;
+                }
+                ui.add_space(4.0);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 3.0;
+                    ui.horizontal(|ui| {
+                        ui.label(strong(title));
+                        match risk {
+                            Risk::Safe => {}
+                            Risk::Care => {
+                                dot(ui, AMBER, "Read first");
+                            }
+                            Risk::Expert => {
+                                dot(ui, RED, "Expert only");
+                            }
+                        }
+                    });
+                    ui.add(egui::Label::new(muted(note)).wrap());
+                });
+            })
+            .response;
+        // The whole row works as a tick box, not just the little square.
+        let r = r.interact(Sense::click());
+        if r.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+            *on = !*on;
+        }
+    });
+}
+
+/// What's in a setup file. Answers like [`review_window`].
+pub(super) fn setup_window(ui: &mut Ui, loaded: &mut Loaded, height: f32) -> Option<Option<Job>> {
+    let mut answer = None;
+    ui.spacing_mut().item_spacing.y = 0.0;
+    Frame::new().inner_margin(Margin { left: 22, right: 22, top: 18, bottom: 14 }).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.label(RichText::new("Load a setup").font(heading(20.0)));
+        ui.add_space(4.0);
+        let same = match loaded.same {
+            0 => String::new(),
+            1 => " 1 more is already like that on this PC.".into(),
+            n => format!(" {n} more are already like that on this PC."),
+        };
+        let text = if loaded.rows.is_empty() {
+            "There's nothing left to do. This PC already has everything in the file that it can have.".to_string()
+        } else {
+            format!("This is what the file changes. Untick anything you don't want.{same}")
+        };
+        ui.add(egui::Label::new(muted(text)).wrap());
+    });
+    ScrollArea::vertical().max_height(height - 160.0).auto_shrink([false, true]).show(ui, |ui| {
+        for r in &mut loaded.rows {
+            tick_row(ui, &mut r.on, &r.title, &r.note, r.risk);
+        }
+        if !loaded.not_here.is_empty() {
+            row(ui, |ui| {
+                ui.label(strong("Left out, because this PC doesn't have them or the app doesn't know them"));
+                ui.add(egui::Label::new(muted(loaded.not_here.join(", "))).wrap());
+            });
+        }
+    });
+    let count = loaded.rows.iter().filter(|r| r.on).count();
+    ui.painter().hline(ui.max_rect().x_range(), ui.cursor().top(), stroke(1.0, BORDER));
+    Frame::new().inner_margin(Margin::symmetric(22, 14)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let label = if count == 1 { "Apply 1 change".to_string() } else { format!("Apply {count} changes") };
+            if loaded.rows.is_empty() {
+                if button(ui, "", "Close", Look::Primary).clicked() {
+                    answer = Some(None);
+                }
+                return;
+            }
+            ui.add_enabled_ui(count > 0, |ui| {
+                if button(ui, icon::CHECK, &label, Look::Primary).clicked() {
+                    let items = loaded.rows.iter().filter(|r| r.on).flat_map(|r| r.items.clone()).collect();
+                    answer = Some(Some(Job::LoadSetup(items)));
+                }
+            });
+            if button(ui, "", "Cancel", Look::Plain).clicked() {
+                answer = Some(None);
+            }
+        });
+    });
+    answer
+}
+
 /// The list of what's about to change. `Some(None)` means cancel, `Some(Some(job))` means go.
 pub(super) fn review_window(ui: &mut Ui, v: &View, review: &mut Review, height: f32) -> Option<Option<Job>> {
     let mut answer = None;
@@ -320,39 +385,6 @@ pub(super) fn review_window(ui: &mut Ui, v: &View, review: &mut Review, height: 
         ui.label(muted("Untick anything you don't want. Every one of these can be undone later."));
     });
     ScrollArea::vertical().max_height(height - 160.0).auto_shrink([false, false]).show(ui, |ui| {
-        let item = |ui: &mut Ui, on: &mut bool, title: &str, note: &str, risk: Risk| {
-            row(ui, |ui| {
-                let r = ui
-                    .horizontal_top(|ui| {
-                        if tick(ui, *on, title).clicked() {
-                            *on = !*on;
-                        }
-                        ui.add_space(4.0);
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 3.0;
-                            ui.horizontal(|ui| {
-                                ui.label(strong(title));
-                                match risk {
-                                    Risk::Safe => {}
-                                    Risk::Care => {
-                                        dot(ui, AMBER, "Read first");
-                                    }
-                                    Risk::Expert => {
-                                        dot(ui, RED, "Expert only");
-                                    }
-                                }
-                            });
-                            ui.add(egui::Label::new(muted(note)).wrap());
-                        });
-                    })
-                    .response;
-                // The whole row works as a tick box, not just the little square.
-                let r = r.interact(Sense::click());
-                if r.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                    *on = !*on;
-                }
-            });
-        };
         let heading_row = |ui: &mut Ui, text: &str| {
             Frame::new().fill(HEADER).inner_margin(Margin::symmetric(22, 8)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -364,7 +396,7 @@ pub(super) fn review_window(ui: &mut Ui, v: &View, review: &mut Review, height: 
         let mut any = false;
         if v.priority.unwrap_or(priority::DEFAULT) == priority::DEFAULT {
             let note = "Nicholas's favorite. You can try the other values on the Latency page.";
-            item(ui, &mut review.priority_on, "Win32PrioritySeparation 16", note, Risk::Safe);
+            tick_row(ui, &mut review.priority_on, "Win32PrioritySeparation 16", note, Risk::Safe);
             any = true;
         }
         if review.plan.is_some() {
@@ -375,12 +407,12 @@ pub(super) fn review_window(ui: &mut Ui, v: &View, review: &mut Review, height: 
                     "Keeps every CPU core awake and at full speed. Uses more power at idle.",
                 ),
             };
-            item(ui, &mut review.plan_on, name, note, Risk::Safe);
+            tick_row(ui, &mut review.plan_on, name, note, Risk::Safe);
             any = true;
         }
         for i in &mut review.good {
             let title = if i.nvidia { format!("NVIDIA: {}", i.title) } else { i.title.clone() };
-            item(ui, &mut i.on, &title, &i.note, i.risk);
+            tick_row(ui, &mut i.on, &title, &i.note, i.risk);
             any = true;
         }
         if !any {
@@ -389,7 +421,7 @@ pub(super) fn review_window(ui: &mut Ui, v: &View, review: &mut Review, height: 
         if !review.strong.is_empty() {
             heading_row(ui, "Your call");
             for i in &mut review.strong {
-                item(ui, &mut i.on, &i.title, &i.note, i.risk);
+                tick_row(ui, &mut i.on, &i.title, &i.note, i.risk);
             }
         }
     });

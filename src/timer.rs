@@ -66,6 +66,9 @@ pub fn find(sys: &dyn Sys, mut progress: impl FnMut(usize, usize)) -> Res<Vec<Sc
     if scores.is_empty() { Err("Windows didn't return any timings.".into()) } else { Ok(scores) }
 }
 
+/// Values Windows can work with, in units of 100 ns.
+pub const RANGE: std::ops::RangeInclusive<u32> = 5000..=156_250;
+
 /// Keeps the timer set from every startup on with the app's own background copy, or stops doing that.
 pub fn keep(sys: &dyn Sys, resolution: Option<u32>, laptop: bool) -> Res<()> {
     sys.stop_timer_helper();

@@ -1,5 +1,6 @@
 //! The NVIDIA driver profile page.
 
+use super::changed::changed_pill;
 use super::theme::*;
 use super::tweaks::{note, toggle_set};
 use super::widgets::*;
@@ -8,6 +9,7 @@ use crate::app::{Job, View};
 use crate::catalog::NvTweak;
 use crate::engine::{State, Status};
 use crate::hw::Series;
+use crate::watch::What;
 use egui::{Align, Layout, Rect, RichText, Ui, pos2};
 use egui_phosphor::regular as icon;
 
@@ -129,7 +131,10 @@ impl App {
                 ui,
                 170.0,
                 |ui| {
-                    ui.label(strong(&t.title));
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(strong(&t.title));
+                        changed_pill(ui, v, &What::Nvidia(t.id.clone()));
+                    });
                     ui.add(egui::Label::new(muted(&t.summary)).wrap());
                     if let Status::Partial { on, total } = state.status {
                         let text = format!("{on} of {total} settings are on. Click the switch to finish it.");

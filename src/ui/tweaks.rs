@@ -1,6 +1,7 @@
 //! The pages with switches, plus the priority picker, timer tool, game list, power plans and the
 //! list of blocked sites.
 
+use super::changed::changed_pill;
 use super::theme::{self, *};
 use super::widgets::*;
 use super::{App, Popup, Tab};
@@ -12,6 +13,7 @@ use crate::hw::Vendor;
 use crate::power::{self, Pick};
 use crate::priority::{self, Choice, Turns};
 use crate::timer;
+use crate::watch::What;
 use egui::{Align, Align2, CornerRadius, CursorIcon, Layout, Rect, RichText, Sense, StrokeKind, Ui, pos2, vec2};
 use egui_phosphor::regular as icon;
 
@@ -119,6 +121,7 @@ impl App {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(strong(&t.title));
                         risk_label(ui, t.risk);
+                        changed_pill(ui, v, &What::Tweak(t.id.clone()));
                         if t.is_extra() {
                             pill(ui, "Extra", FAINT).on_hover_text("Not in the repo. Added because it fits.");
                         }

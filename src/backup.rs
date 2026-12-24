@@ -71,7 +71,7 @@ pub fn stamp(sys: &dyn Sys) -> String {
 }
 
 /// `2026-12-23 07-10-12` → `23 Dec 2026, 07:10`
-fn readable(stamp: &str) -> String {
+pub fn readable(stamp: &str) -> String {
     let n: Vec<usize> = stamp.split([' ', '-']).filter_map(|p| p.parse().ok()).collect();
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     match n[..] {

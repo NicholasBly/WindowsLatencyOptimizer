@@ -32,7 +32,12 @@ Windows may say it doesn't know this app, because the file isn't signed with a p
 - **Guided steps** for things no program can do for you, like BIOS settings. Each one opens the right place.
 - **Backups.** Before your first change, the app asks if you want a registry backup and a restore point. You can also
   export the whole registry.
-- **Heads-up after updates.** If a driver or Windows update resets a tweak, the app tells you and can put it back.
+- **Tells you what changed.** If a Windows update, a driver update or another tool changed a setting since last time, a
+  banner shows what it was and what it is now. Put it back or keep it, one by one if you like.
+- **Your setup in one file.** Export everything that's turned on to a `.reg` file, and load it again after reinstalling
+  Windows.
+
+![The banner that shows what a Windows update changed](docs/screenshots/changed.png)
 
 ## Good to know
 
@@ -40,6 +45,19 @@ Windows may say it doesn't know this app, because the file isn't signed with a p
 - The **Legacy** page has values from the original `.reg` file that Windows 11 doesn't appear to read. They're
   there so you can find and remove them.
 - "Undo" means the Windows 11 default. To go back to your own earlier settings, restore a backup.
+
+## Moving to a fresh Windows
+
+1. Before you reinstall, click **Export my setup** on the first page. Keep the file on another drive or online.
+2. On the new Windows, open **Backup & undo**, click **Load a setup** and pick the file. You see the whole list before
+   anything changes.
+
+It's a normal `.reg` file, so you can also double-click it without the app. That only does the registry values that are
+the same on every PC. The NVIDIA profile, scheduled tasks, power plan, timer and settings that belong to one graphics
+card or network adapter need the app. The file says at the top which ones those are.
+
+Only open files from people you trust. The app itself only does things from its own list, but double-clicking a `.reg`
+file does whatever is in it.
 
 ## Add your own tweak
 
@@ -91,8 +109,8 @@ type that in **View > Terminal**.
 - **Release** runs when you push a version tag, and publishes the `.exe`. Change the version in `Cargo.toml` first.
 
   ```
-  git tag v0.1.0
-  git push origin v0.1.0
+  git tag 0.2.0
+  git push origin 0.2.0
   ```
 
 - **Try on real Windows** is one you start by hand. It turns every tweak on and off on a throwaway machine and
@@ -104,6 +122,8 @@ type that in **View > Terminal**.
 | --- | --- |
 | `catalog/` | Every tweak, NVIDIA setting, blocked site and guide, as text |
 | `src/engine.rs` | Turns tweaks on and off, and checks what's on |
+| `src/watch.rs` | Remembers every setting and finds what something else changed |
+| `src/setup.rs` | Exports and loads a setup |
 | `src/sys/windows.rs` | The only file that talks to Windows |
 | `src/sys/fake.rs` | A pretend PC for the tests and `--demo` |
 | `src/app.rs` | Background work, so the window never freezes |

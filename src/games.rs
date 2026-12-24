@@ -2,8 +2,9 @@
 //! thing Process Lasso's "Always" priority does, without needing Process Lasso.
 
 use crate::engine::Saved;
-use crate::reg::{Data, Key};
+use crate::reg::{Data, Entry, Key};
 use crate::sys::{Res, Sys};
+use serde::{Deserialize, Serialize};
 
 const ROOT: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options";
 const CPU: &str = "CpuPriorityClass";
@@ -32,7 +33,7 @@ pub const PRESETS: [Preset; 8] = [
     Preset { title: "Call of Duty", files: &[("cod.exe", true)] },
 ];
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Game {
     pub exe: String,
     pub cpu: Option<u32>,
@@ -105,6 +106,26 @@ pub fn add(sys: &dyn Sys, exe: &str, cpu: bool) -> Res<()> {
         sys.set(&key, CPU, &Data::Dword(HIGH))?;
     }
     sys.set(&key, IO, &Data::Dword(HIGH))
+}
+
+/// The registry values behind a game's levels, for a .reg file.
+pub fn entries(game: &Game) -> Vec<Entry> {
+    let value = |name: &str, level: Option<u32>| {
+        Some(Entry { key: options(&game.exe), name: name.into(), data: Some(Data::Dword(level?)) })
+    };
+    [value(CPU, game.cpu), value(IO, game.io)].into_iter().flatten().collect()
+}
+
+/// Sets exactly these levels. A missing one gets removed.
+pub fn put(sys: &dyn Sys, game: &Game) -> Res<()> {
+    let key = options(&game.exe);
+    for (name, level) in [(CPU, game.cpu), (IO, game.io)] {
+        match level {
+            Some(v) => sys.set(&key, name, &Data::Dword(v))?,
+            None => sys.delete(&key, name)?,
+        }
+    }
+    Ok(())
 }
 
 /// Windows has no priority set for any game, so undo just removes ours.

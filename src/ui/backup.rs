@@ -71,6 +71,48 @@ impl App {
 
         list(ui, |ui| {
             head(ui, |ui| {
+                ui.label(strong("Move to a fresh Windows"));
+            });
+            let choices = [
+                (
+                    "Export my setup",
+                    "Saves everything that's turned on to one .reg file: tweaks, NVIDIA profile, game priorities, power plan and timer.",
+                    icon::EXPORT,
+                    "Export",
+                    Job::ExportSetup,
+                ),
+                (
+                    "Load a setup",
+                    "After reinstalling Windows, pick that file here. You see the whole list before anything changes. Double-clicking the \
+                     file works without the app too, but only for the registry part.",
+                    icon::FOLDER_OPEN,
+                    "Load",
+                    Job::OpenSetup,
+                ),
+            ];
+            for (name, text, sign, label, job) in choices {
+                row(ui, |ui| {
+                    split(
+                        ui,
+                        150.0,
+                        |ui| {
+                            ui.label(strong(name));
+                            ui.add(egui::Label::new(muted(text)).wrap());
+                        },
+                        |ui| {
+                            ui.add_enabled_ui(idle, |ui| {
+                                if button(ui, sign, label, Look::Plain).clicked() {
+                                    self.send(job);
+                                }
+                            });
+                        },
+                    );
+                });
+            }
+        });
+
+        list(ui, |ui| {
+            head(ui, |ui| {
                 ui.label(strong("Your backups"));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if !v.backups.is_empty() && link(ui, "Open the folder").clicked() {

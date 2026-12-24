@@ -40,6 +40,8 @@ struct Extra {
     /// Commands that fail when they contain one of these.
     broken: Vec<String>,
     bitlocker: bool,
+    /// The file that gets picked the next time a file window opens.
+    pick: Option<String>,
     clock: u32,
 }
 
@@ -302,6 +304,15 @@ impl Fake {
         extra.broken.extend((!with.is_empty()).then(|| with.to_string()));
     }
 
+    pub fn will_pick(&self, path: &str) {
+        guard(&self.extra).pick = Some(path.into());
+    }
+
+    /// The same disk and registry, with other parts or another Windows version around them.
+    pub fn from_world(hw: Hardware, world: World) -> Fake {
+        Fake { world: Arc::new(Mutex::new(world)), extra: Arc::default(), hw }
+    }
+
     pub fn pretend_bitlocker(&self) {
         guard(&self.extra).bitlocker = true;
     }
@@ -519,6 +530,9 @@ impl Sys for Fake {
     }
 
     fn pick_file(&self, _: &str, extension: &str, save_as: Option<&str>) -> Option<String> {
+        if let Some(path) = guard(&self.extra).pick.take() {
+            return Some(path);
+        }
         Some(format!(r"C:\Users\Player\Downloads\{}", save_as.map_or(format!("picked.{extension}"), str::to_string)))
     }
 

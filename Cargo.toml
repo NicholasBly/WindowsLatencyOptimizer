@@ -1,12 +1,12 @@
 [package]
 name = "latency-optimizer"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.92"
 authors = ["Nicholas Bly"]
 description = "Latency tweaks for Windows 11, with an undo for every one of them"
 license = "MIT"
-repository = "https://github.com/NicholasBly/Windows-11-Latency-Optimization"
+repository = "https://github.com/NicholasBly/WindowsLatencyOptimizer"
 
 [lib]
 name = "latency_optimizer"

@@ -1,6 +1,7 @@
 //! The window.
 
 mod backup;
+mod changed;
 mod driver;
 mod guides;
 mod nvidia;
@@ -15,7 +16,9 @@ use crate::driver::Stage;
 use crate::hw::Vendor;
 use crate::power::Pick;
 use crate::priority;
+use crate::setup::Loaded;
 use crate::timer::Score;
+use crate::watch::What;
 use egui::{
     Align, Align2, Area, Color32, ColorImage, Context, CornerRadius, CursorIcon, Frame, Id, Layout, Margin, Modal,
     Order, Panel, RichText, ScrollArea, Sense, TextureHandle, TextureOptions, Ui, ViewportCommand, vec2,
@@ -139,6 +142,8 @@ enum Popup {
         then: Vec<Job>,
     },
     Review(Review),
+    /// A setup file that was just picked.
+    Setup(Loaded),
 }
 
 pub struct App {
@@ -160,6 +165,9 @@ pub struct App {
     asked: bool,
     /// Windows couldn't make a restore point, so that box isn't ticked the next time.
     no_point: bool,
+    /// Changes from outside that got unticked in the banner.
+    left_alone: HashSet<What>,
+    all_changes: bool,
     scores: Vec<Score>,
     hex: String,
     hex_problem: Option<String>,
@@ -204,6 +212,8 @@ impl App {
             popup: None,
             asked: false,
             no_point: false,
+            left_alone: HashSet::new(),
+            all_changes: false,
             scores: vec![],
             hex: String::new(),
             hex_problem: None,
@@ -297,6 +307,7 @@ impl App {
                         self.first_look(&v);
                     }
                     self.pending.clear();
+                    self.left_alone.retain(|w| v.changed.iter().any(|c| c.what == *w));
                     self.view = Some(v);
                 }
                 Event::Busy { text, done, total } => self.busy = Some((text, done, total)),
@@ -317,6 +328,7 @@ impl App {
                     }
                     self.scores = scores;
                 }
+                Event::Setup(loaded) => self.popup = Some(Popup::Setup(loaded)),
                 Event::Quit => ctx.send_viewport_cmd(ViewportCommand::Close),
             }
         }
@@ -361,6 +373,7 @@ impl App {
                 Frame::new().inner_margin(Margin { left: 32, right: 32, top: 26, bottom: 40 }).show(ui, |ui| {
                     ui.set_max_width(ui.available_width().min(900.0));
                     if self.search.trim().is_empty() {
+                        self.changed_banner(ui, &view);
                         self.page(ui, &view);
                     } else {
                         self.results(ui, &view);
@@ -660,7 +673,11 @@ impl App {
             ("power plan bitsum tweakedbitsum balanced", "Power plan", Tab::Tweaks(Page::Power)),
             ("hosts file block tracking servers telemetry", "Block tracking servers", Tab::Tweaks(Page::Windows)),
             ("ddu nvcleanstall safe mode driver clean install", "Clean driver install", Tab::Driver),
-            ("backup restore registry undo everything", "Backup & undo", Tab::Backup),
+            (
+                "backup restore registry undo everything export import setup reinstall .reg",
+                "Backup & undo",
+                Tab::Backup,
+            ),
         ];
         for (keys, name, tab) in extra.iter().filter(|(k, n, _)| hit(&format!("{k} {n}"))) {
             found += 1;
@@ -723,7 +740,7 @@ impl App {
 
     fn show_popup(&mut self, ctx: &Context, v: &View) {
         let Some(mut popup) = self.popup.take() else { return };
-        let wide = matches!(popup, Popup::Review(_));
+        let wide = matches!(popup, Popup::Review(_) | Popup::Setup(_));
         let frame = Frame::new()
             .fill(PANEL)
             .stroke(stroke(1.0, EDGE))
@@ -768,6 +785,14 @@ impl App {
                 ui.set_width(660.0);
                 let height = (ctx.content_rect().height() - 90.0).min(720.0);
                 if let Some(answer) = overview::review_window(ui, v, review, height) {
+                    send = answer;
+                    close = true;
+                }
+            }
+            Popup::Setup(loaded) => {
+                ui.set_width(660.0);
+                let height = (ctx.content_rect().height() - 90.0).min(720.0);
+                if let Some(answer) = overview::setup_window(ui, loaded, height) {
                     send = answer;
                     close = true;
                 }

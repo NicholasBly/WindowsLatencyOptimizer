@@ -844,7 +844,13 @@ pub fn detect(parts: &[Part], sys: &dyn Sys) -> State {
 
 /// Turns a tweak on or off, then checks that Windows kept it. Problems come back as readable lines.
 pub fn change(t: &Tweak, sys: &dyn Sys, hw: &Hardware, on: bool) -> Vec<String> {
-    let list = parts(t, sys, hw);
+    change_parts(t, sys, hw, on, |_| true)
+}
+
+/// Turns on (or off) only the settings in a tweak that `pick` says yes to, by the name in the details.
+pub fn change_parts(t: &Tweak, sys: &dyn Sys, hw: &Hardware, on: bool, pick: impl Fn(&str) -> bool) -> Vec<String> {
+    let picked = |p: &Part| pick(&p.look(sys).what);
+    let list: Vec<Part> = parts(t, sys, hw).into_iter().filter(picked).collect();
     let mut problems = Vec::new();
     for p in &list {
         if let Err(e) = p.change(sys, on) {
@@ -874,6 +880,7 @@ pub fn change(t: &Tweak, sys: &dyn Sys, hw: &Hardware, on: bool) -> Vec<String> 
         let stuck: Vec<String> = parts(t, sys, hw)
             .iter()
             .map(|p| p.look(sys))
+            .filter(|l| pick(&l.what))
             .filter(|l| matches!(l.state, Now::On | Now::Off) && l.state != want)
             // Undoing something that's missing by default and "on when missing" can't look off.
             .filter(|l| on || l.off != l.now)

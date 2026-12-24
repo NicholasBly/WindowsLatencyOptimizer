@@ -8,18 +8,20 @@ use crate::engine::{self, State, Status};
 use crate::games::{self, Game};
 use crate::hw::Hardware;
 use crate::lasso::{self, Lasso};
-use crate::nvidia::{self, Drs};
+use crate::nvidia::{self, Drs, Value};
 use crate::power::{self, Pick, Plan};
-use crate::reg::{Data, Key};
+use crate::reg::{Data, Key, reg_file_bytes};
 use crate::settings::Settings;
+use crate::setup::{self, Item, Loaded};
 use crate::sys::{Res, Sys};
 use crate::timer::{self, Score};
+use crate::watch::{Change, Seen, Way, What};
 use crate::{hosts, priority, tasks};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-pub const REPO: &str = "https://github.com/NicholasBly/Windows-11-Latency-Optimization";
+pub const REPO: &str = "https://github.com/NicholasBly/WindowsLatencyOptimizer";
 pub const LIMIT_NVPSTATE: &str = "https://github.com/NicholasBly/limit-nvpstate/releases/latest";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -58,8 +60,16 @@ pub enum Job {
         priority: Option<u32>,
         plan: Option<Pick>,
     },
-    PutBack,
-    LeaveReset,
+    /// Undoes what a Windows update or another tool changed since last time.
+    PutBack(Vec<What>),
+    /// Fine with how these are now, so stop asking.
+    KeepChanges(Vec<What>),
+    /// Saves everything that's turned on to a .reg file.
+    ExportSetup,
+    /// Picks such a file and shows what's in it.
+    OpenSetup,
+    /// Does what was ticked in there.
+    LoadSetup(Vec<Item>),
     Form(Form),
     GuideDone(String, bool),
     Do(ActionKind),
@@ -107,9 +117,32 @@ impl Job {
                     | Job::KeepTimer(_)
                     | Job::LassoTimer(_)
                     | Job::Apply { .. }
-                    | Job::PutBack
+                    | Job::PutBack(_)
+                    | Job::LoadSetup(_)
                     | Job::WindowsDrivers(false)
             )
+    }
+
+    /// Whether a setting could be different afterwards. That's more than [`Job::changes`], because the driver
+    /// steps put a few things in place without asking.
+    fn touches(&self) -> bool {
+        match self {
+            Job::Answer { then, .. } => !then.is_empty(),
+            Job::WindowsDrivers(_)
+            | Job::KeepDriversBlocked
+            | Job::DriverStage(_)
+            | Job::CancelSafeMode
+            | Job::StartDdu { .. } => true,
+            other => other.changes(),
+        }
+    }
+
+    fn touches_nvidia(&self) -> bool {
+        match self {
+            Job::Answer { then, .. } => then.iter().any(Job::touches_nvidia),
+            Job::SetNvidia(_) | Job::Apply { .. } | Job::PutBack(_) | Job::LoadSetup(_) => true,
+            other => other.is_big(),
+        }
     }
 
     /// These replace a lot at once and say "a backup is saved first" before you click, so they always
@@ -144,16 +177,10 @@ pub enum Event {
     Idle,
     Toast(Level, String),
     Scores(Vec<Score>),
+    /// What's in a setup file that was just picked.
+    Setup(Loaded),
     /// The PC is about to restart, so the window should close.
     Quit,
-}
-
-/// A tweak that was turned on here but isn't on anymore.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Reset {
-    pub id: String,
-    pub title: String,
-    pub nvidia: bool,
 }
 
 /// Everything the window shows.
@@ -177,7 +204,10 @@ pub struct View {
     pub asked: bool,
     pub backups: Vec<backup::Info>,
     pub settings: Settings,
-    pub reset: Vec<Reset>,
+    /// What something other than this app changed, since when, and which updates happened in between.
+    pub changed: Vec<Change>,
+    pub changed_since: String,
+    pub updates: Vec<String>,
     /// What it takes for the changes made so far to kick in.
     pub restart: Restart,
     pub driver: Check,
@@ -227,6 +257,10 @@ pub struct Core {
     pub cat: Arc<Catalog>,
     pub view: View,
     backed_up: bool,
+    /// How everything was the last time it was fine.
+    seen: Seen,
+    /// The driver settings that aren't at NVIDIA's default.
+    custom: BTreeMap<u32, Value>,
 }
 
 type Emit<'a> = &'a mut dyn FnMut(Event);
@@ -259,21 +293,36 @@ impl Core {
             asked: false,
             backups: vec![],
             settings,
-            reset: vec![],
+            changed: vec![],
+            changed_since: String::new(),
+            updates: vec![],
             restart: Restart::None,
             driver: Check::default(),
             history: vec![],
             hw,
         };
-        let mut core = Core { sys, cat, view, backed_up: false };
+        // Finishing or cancelling a driver install just now is the app's own doing.
+        let own = view.settings.driver.stage != stage || !view.settings.driver.held.is_empty();
+        let mut core = Core { sys, cat, view, backed_up: false, seen: Seen::default(), custom: BTreeMap::new() };
         core.look();
         core.look_nvidia();
-        core.find_resets();
+        core.seen = Seen::load(&*core.sys).unwrap_or_default();
+        core.seen.add_wanted(&core.view);
+        if own {
+            core.seen.forget_tweak(driver::HOLD);
+        }
+        core.compare(&core.take_in());
         core
     }
 
     /// Reads the current state of everything except the NVIDIA driver, which is slower.
     fn look(&mut self) {
+        self.look_settings();
+        self.view.backups = backup::list(&*self.sys);
+        self.view.history = history(&*self.sys);
+    }
+
+    fn look_settings(&mut self) {
         let (sys, hw) = (&*self.sys, &self.view.hw);
         self.view.tweaks = self
             .cat
@@ -295,8 +344,10 @@ impl Core {
         self.view.timer = sys.timer().ok();
         self.view.timer_kept = timer::kept(sys);
         self.view.lasso = lasso::find(sys);
-        self.view.backups = backup::list(sys);
-        self.view.history = history(sys);
+    }
+
+    fn take_in(&self) -> Seen {
+        Seen::of(&*self.sys, &self.cat, &self.view, &self.custom)
     }
 
     fn look_nvidia(&mut self) {
@@ -304,27 +355,184 @@ impl Core {
             self.view.nvidia = Err("No NVIDIA card found.".into());
             return;
         };
-        self.view.nvidia =
-            self.sys.nvidia().map(|drs| self.cat.nvidia.iter().map(|t| (t.id.clone(), t.detect(&*drs, gpu))).collect());
+        self.custom.clear();
+        self.view.nvidia = self.sys.nvidia().map(|drs| {
+            let all = drs.all().unwrap_or_default();
+            self.custom = all.into_iter().filter(|s| s.changed).map(|s| (s.id, s.value)).collect();
+            self.cat.nvidia.iter().map(|t| (t.id.clone(), t.detect(&*drs, gpu))).collect()
+        });
     }
 
-    /// Driver updates, Windows updates and other tools can undo tweaks. This finds the ones that were
-    /// turned on here and aren't anymore.
-    fn find_resets(&mut self) {
-        let gone = |s: Option<&State>| s.is_some_and(|s| matches!(s.status, Status::Off | Status::Partial { .. }));
+    /// Finds what a Windows update, a driver update or another tool changed. Everything else becomes the new
+    /// normal.
+    fn compare(&mut self, now: &Seen) {
         let v = &self.view;
-        let tweaks = self.cat.tweaks.iter().filter(|t| v.settings.wanted.contains(&t.id) && gone(v.tweaks.get(&t.id)));
-        let mut reset: Vec<Reset> =
-            tweaks.map(|t| Reset { id: t.id.clone(), title: t.title.clone(), nvidia: false }).collect();
-        if let Ok(nv) = &v.nvidia {
-            let tweaks =
-                self.cat.nvidia.iter().filter(|t| v.settings.wanted_nvidia.contains(&t.id) && gone(nv.get(&t.id)));
-            reset.extend(tweaks.map(|t| Reset { id: t.id.clone(), title: t.title.clone(), nvidia: true }));
+        let mut changed = self.seen.changes(now, &self.cat, v);
+        // The driver install turns this one on and off by itself.
+        if v.settings.driver.stage != Stage::GetReady || !v.settings.driver.held.is_empty() {
+            changed.retain(|c| c.what != What::Tweak(driver::HOLD.into()));
         }
-        if v.settings.wanted_priority.is_some_and(|p| v.priority != Some(p)) {
-            reset.push(Reset { id: priority::NAME.into(), title: priority::NAME.into(), nvidia: false });
+        self.view.changed_since = self.seen.when();
+        self.view.updates = self.seen.updates(now);
+        self.seen.catch_up(now, &changed);
+        self.view.changed = changed;
+        // Without this file the app only forgets what it saw, so it's not worth a warning.
+        let _ = self.seen.save(&*self.sys);
+    }
+
+    /// Puts back what something else changed.
+    fn put_back(&mut self, list: &[What], emit: Emit) -> Res<Option<String>> {
+        let (sys, cat) = (self.sys.clone(), self.cat.clone());
+        let now = self.take_in();
+        let (mut worked, mut problems) = (0, Vec::new());
+        let (mut on, mut nv_on, mut nv_some) = (Vec::new(), Vec::new(), Vec::new());
+        for what in list {
+            let mut step = |r: Res<()>, name: &str| match r {
+                Ok(()) => worked += 1,
+                Err(e) => problems.push(format!("{name}: {e}")),
+            };
+            match (what, self.seen.way(what, &now, &cat)) {
+                (What::Tweak(id), Some(Way::TurnOn)) => on.push((id.clone(), true)),
+                (What::Tweak(id), Some(Way::Settings(saved))) => {
+                    let Some(t) = cat.tweak(id) else { continue };
+                    let bad: Vec<String> = saved.iter().filter_map(|s| s.restore(&*sys).err()).collect();
+                    step(if bad.is_empty() { Ok(()) } else { Err(bad.join(" ")) }, &t.title);
+                    self.view.restart = self.view.restart.max(t.restart);
+                    self.log(&format!("Back {}", t.title));
+                }
+                (What::Nvidia(id), Some(Way::TurnOn)) => nv_on.push((id.clone(), true)),
+                (What::Nvidia(_), Some(Way::Driver(settings))) => nv_some.extend(settings),
+                (What::Priority, _) => {
+                    let value = self.seen.priority().unwrap_or(priority::DEFAULT);
+                    step(self.set_priority(value), priority::NAME);
+                }
+                (What::Plan, _) => {
+                    if let Some(plan) = self.seen.plan() {
+                        // Something may have deleted it, and then the app can make its own one again.
+                        let again = power::activate(&*sys, &plan)
+                            .or_else(|e| power::picked(&plan).map_or(Err(e), |p| power::choose(&*sys, p)));
+                        step(again, "Power plan");
+                    }
+                }
+                (What::Hosts(id), _) => {
+                    if let Some(g) = cat.hosts.iter().find(|g| g.id == *id) {
+                        step(hosts::set(&*sys, g, self.seen.blocked(id)), &g.title);
+                    }
+                }
+                (What::Game(exe), _) => {
+                    let old = self.seen.game(exe).cloned();
+                    step(old.map_or_else(|| games::remove(&*sys, exe), |g| games::put(&*sys, &g)), exe);
+                }
+                (What::Timer, _) => {
+                    step(timer::keep(&*sys, self.seen.timer(), self.view.form == Form::Laptop), "Timer resolution");
+                }
+                (What::LassoTimer, _) => {
+                    step(lasso::set(&*sys, self.seen.lasso().unwrap_or(0)), "Timer in Process Lasso")
+                }
+                (_, None) | (What::Tweak(_), Some(Way::Driver(_))) | (What::Nvidia(_), Some(Way::Settings(_))) => {}
+            }
         }
-        self.view.reset = reset;
+        let (n, bad) = self.set_tweaks(&on, emit);
+        worked += n;
+        problems.extend(bad);
+        match self.set_nvidia(&nv_on, emit) {
+            Ok(n) => worked += n,
+            Err(e) => problems.push(e),
+        }
+        if !nv_some.is_empty() {
+            match set_driver(&*sys, &nv_some) {
+                Ok(_) => worked += list.iter().filter(|w| matches!(w, What::Nvidia(_))).count() - nv_on.len(),
+                Err(e) => problems.push(format!("NVIDIA profile: {e}")),
+            }
+            self.look_nvidia();
+        }
+        self.save_settings(emit);
+        finish(worked, problems, Some(format!("Put back {worked}.")))
+    }
+
+    fn keep_changes(&mut self, list: &[What], emit: Emit) {
+        let now = self.take_in();
+        for what in list {
+            self.seen.accept(what, &now);
+            match what {
+                What::Tweak(id) if !self.view.is_on(id) => {
+                    self.view.settings.wanted.remove(id);
+                }
+                What::Nvidia(id) => {
+                    self.view.settings.wanted_nvidia.remove(id);
+                }
+                What::Priority => {
+                    self.view.settings.wanted_priority = self.view.priority.filter(|p| *p != priority::DEFAULT);
+                }
+                _ => {}
+            }
+        }
+        self.save_settings(emit);
+    }
+
+    fn load_setup(&mut self, items: Vec<Item>, emit: Emit) -> Res<Option<String>> {
+        let (sys, cat) = (self.sys.clone(), self.cat.clone());
+        let (mut worked, mut problems) = (0, Vec::new());
+        let (mut whole, mut driver) = (Vec::new(), Vec::new());
+        let mut step = |r: Res<()>, name: &str| match r {
+            Ok(()) => worked += 1,
+            Err(e) => problems.push(format!("{name}: {e}")),
+        };
+        for item in items {
+            match item {
+                Item::Tweak { id, on, only, .. } if only.is_empty() => whole.push((id, on)),
+                Item::Tweak { id, on, only, .. } => {
+                    let Some(t) = cat.tweak(&id).filter(|_| self.view.status(&id).can_change()) else { continue };
+                    let bad = engine::change_parts(t, &*sys, &self.view.hw, on, |what| only.iter().any(|o| o == what));
+                    step(if bad.is_empty() { Ok(()) } else { Err(bad.join(" ")) }, &t.title);
+                    self.view.restart = self.view.restart.max(t.restart);
+                    self.log(&format!("Set  Part of {}", t.title));
+                }
+                Item::Nvidia { id, value, .. } => driver.push((id, Some(value))),
+                Item::Priority { value } => step(self.set_priority(value), priority::NAME),
+                Item::Plan { name } => {
+                    let Some(pick) = setup::plan(&name) else { continue };
+                    emit(Event::Busy { text: "Switching the power plan".into(), done: 0, total: 0 });
+                    step(power::choose(&*sys, pick), "Power plan");
+                }
+                Item::Hosts { id } => {
+                    let Some(g) = cat.hosts.iter().find(|g| g.id == id) else { continue };
+                    step(hosts::set(&*sys, g, true), &g.title);
+                }
+                Item::Game(g) => match games::clean_name(&g.exe) {
+                    Ok(exe) => step(games::put(&*sys, &Game { exe, ..g.clone() }), &g.exe),
+                    Err(e) => step(Err(e), &g.exe),
+                },
+                Item::Timer { value } => {
+                    let job =
+                        if self.view.lasso.is_some() { Job::LassoTimer(value) } else { Job::KeepTimer(Some(value)) };
+                    step(self.work(job, emit).map(drop), "Timer resolution");
+                }
+            }
+        }
+        let (n, bad) = self.set_tweaks(&whole, emit);
+        worked += n;
+        problems.extend(bad);
+        let mut skipped = 0;
+        if !driver.is_empty() {
+            emit(Event::Busy { text: "Updating the NVIDIA profile".into(), done: 0, total: 0 });
+            match set_driver(&*sys, &driver) {
+                Ok(n) => {
+                    worked += 1;
+                    skipped = n;
+                }
+                Err(e) => problems.push(format!("NVIDIA profile: {e}")),
+            }
+            self.look_nvidia();
+        }
+        self.save_settings(emit);
+        self.log("Loaded a setup");
+        let mut text =
+            if worked == 1 { "Done. 1 change made.".to_string() } else { format!("Done. {worked} changes made.") };
+        if skipped > 0 {
+            text += &format!(" Your NVIDIA driver doesn't know {skipped} of the profile settings.");
+        }
+        finish(worked, problems, Some(text))
     }
 
     fn save_settings(&self, emit: Emit) {
@@ -430,14 +638,40 @@ impl Core {
 
     /// Runs one job and reports what happened.
     pub fn run(&mut self, job: Job, emit: Emit) {
+        // Another tool could have changed something while the window was open. Looking right before doing
+        // anything keeps that apart from what the app itself is about to change.
+        let before = job.touches().then(|| {
+            self.look_settings();
+            if job.touches_nvidia() {
+                self.look_nvidia();
+            }
+            let now = self.take_in();
+            self.compare(&now);
+            now
+        });
+        // Whatever doesn't go back stays on the list.
+        let putting_back = matches!(&job, Job::PutBack(_))
+            || matches!(&job, Job::Answer { then, .. } if then.iter().any(|j| matches!(j, Job::PutBack(_))));
+        // These two decide about everything at once, so nothing is left to ask about.
+        let all = matches!(&job, Job::UndoAll | Job::Restore(_));
+        let all_nvidia = matches!(&job, Job::ResetNvidia | Job::ImportNip);
         let outcome = self.work(job, emit);
-        match outcome {
-            Ok(Some(text)) => emit(Event::Toast(Level::Good, text)),
+        match &outcome {
+            Ok(Some(text)) => emit(Event::Toast(Level::Good, text.clone())),
             Ok(None) => {}
-            Err(e) => emit(Event::Toast(Level::Bad, e)),
+            Err(e) => emit(Event::Toast(Level::Bad, e.clone())),
         }
         self.look();
-        self.find_resets();
+        let now = self.take_in();
+        if let Some(before) = before.filter(|_| !putting_back) {
+            self.seen.accept_own(&before, &now);
+        }
+        for c in std::mem::take(&mut self.view.changed) {
+            if outcome.is_ok() && (all || all_nvidia && matches!(c.what, What::Nvidia(_))) {
+                self.seen.accept(&c.what, &now);
+            }
+        }
+        self.compare(&now);
         emit(Event::View(Arc::new(self.view.clone())));
         emit(Event::Idle);
     }
@@ -640,34 +874,34 @@ impl Core {
                 self.save_settings(emit);
                 finish(worked, problems, Some(format!("Done. {worked} changes made.")))
             }
-            Job::PutBack => {
-                let (nv, normal): (Vec<Reset>, Vec<Reset>) =
-                    self.view.reset.clone().into_iter().partition(|r| r.nvidia);
-                let pairs = |l: Vec<Reset>| l.into_iter().map(|r| (r.id, true)).collect::<Vec<_>>();
-                let priority = self.view.settings.wanted_priority;
-                let (mut worked, mut problems) = self.set_tweaks(&pairs(normal), emit);
-                match self.set_nvidia(&pairs(nv), emit) {
-                    Ok(n) => worked += n,
-                    Err(e) => problems.push(e),
-                }
-                if let Some(p) = priority.filter(|p| self.view.priority != Some(*p)) {
-                    self.set_priority(p)?;
-                    worked += 1;
-                }
-                self.save_settings(emit);
-                finish(worked, problems, Some(format!("Put back {worked}.")))
-            }
-            Job::LeaveReset => {
-                for r in std::mem::take(&mut self.view.reset) {
-                    self.view.settings.wanted.remove(&r.id);
-                    self.view.settings.wanted_nvidia.remove(&r.id);
-                    if r.id == priority::NAME {
-                        self.view.settings.wanted_priority = None;
-                    }
-                }
-                self.save_settings(emit);
+            Job::PutBack(list) => self.put_back(&list, emit),
+            Job::KeepChanges(list) => {
+                self.keep_changes(&list, emit);
                 Ok(None)
             }
+            Job::ExportSetup => {
+                // Fresh, in case another tool changed something while the window was open.
+                self.look_settings();
+                self.look_nvidia();
+                let nvidia = if self.view.nvidia.is_ok() { sys.nvidia()?.all()? } else { vec![] };
+                let (text, count) = setup::write(&*sys, &self.cat, &self.view, &nvidia)?;
+                let name = "My Latency Optimizer setup.reg";
+                let Some(path) = sys.pick_file("Export my setup", "reg", Some(name)) else { return Ok(None) };
+                sys.write_file(&path, &reg_file_bytes(&text))?;
+                let things = if count == 1 { "1 change".to_string() } else { format!("{count} changes") };
+                Ok(Some(format!(
+                    "Saved {things} to {path}\nKeep it on another drive or online if you're about to reinstall Windows."
+                )))
+            }
+            Job::OpenSetup => {
+                let Some(path) = sys.pick_file("Load a setup", "reg", None) else { return Ok(None) };
+                let items = setup::read(&sys.read_file(&path)?)?;
+                self.look_settings();
+                self.look_nvidia();
+                emit(Event::Setup(setup::compare(items, &self.cat, &self.view, &self.custom)));
+                Ok(None)
+            }
+            Job::LoadSetup(items) => self.load_setup(items, emit),
             Job::Form(form) => {
                 self.view.form = form;
                 self.view.facts = self.view.hw.facts(form);
@@ -964,6 +1198,20 @@ fn reset_driver(drs: &mut dyn Drs) -> Res<()> {
         drs.reset(s.id).map_err(|e| format!("{}: {e}", s.name))?;
     }
     drs.save()
+}
+
+/// Writes driver settings, where `None` means back to the default. Returns how many this driver doesn't know.
+fn set_driver(sys: &dyn Sys, list: &[(u32, Option<Value>)]) -> Res<usize> {
+    let mut drs = sys.nvidia()?;
+    let mut skipped = 0;
+    for (id, value) in list {
+        match value {
+            Some(v) => skipped += usize::from(drs.set(*id, v).is_err()),
+            None => drs.reset(*id)?,
+        }
+    }
+    drs.save()?;
+    Ok(skipped)
 }
 
 /// Turns "3 worked, 1 didn't" into something readable.

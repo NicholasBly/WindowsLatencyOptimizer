@@ -7,6 +7,7 @@ use latency_optimizer::driver::Stage;
 use latency_optimizer::hw::Hardware;
 use latency_optimizer::sys::fake::{Fake, amd, desktop, laptop};
 use latency_optimizer::ui::{App, Tab};
+use latency_optimizer::watch::What;
 use std::sync::Arc;
 
 struct Screen {
@@ -327,7 +328,7 @@ fn tweaks_that_got_reset_are_noticed_and_put_back() {
     s.app.send(Job::Set(vec![("gpu-irq".into(), true), ("hags".into(), true)]));
     s.app.send(Job::Priority(0x2A));
     s.draw(vec![]);
-    assert!(s.app.view().unwrap().reset.is_empty());
+    assert!(s.app.view().unwrap().changed.is_empty());
 
     // A driver update wipes one, and another tool changes the priority value.
     use latency_optimizer::sys::Sys;
@@ -336,13 +337,13 @@ fn tweaks_that_got_reset_are_noticed_and_put_back() {
     latency_optimizer::priority::write(&s.sys, 0x26).unwrap();
     s.app.send(Job::Look);
     s.draw(vec![]);
-    let names: Vec<&str> = s.app.view().unwrap().reset.iter().map(|r| r.id.as_str()).collect();
-    assert_eq!(names, ["gpu-irq", "Win32PrioritySeparation"]);
+    let changed: Vec<What> = s.app.view().unwrap().changed.iter().map(|c| c.what.clone()).collect();
+    assert_eq!(changed, [What::Priority, What::Tweak("gpu-irq".into())]);
 
-    s.app.send(Job::PutBack);
+    s.app.send(Job::PutBack(changed));
     s.draw(vec![]);
     let view = s.app.view().unwrap();
-    assert!(view.reset.is_empty());
+    assert!(view.changed.is_empty());
     assert!(view.is_on("gpu-irq"));
     assert_eq!(view.priority, Some(0x2A));
 }
@@ -354,7 +355,7 @@ fn turning_something_off_yourself_is_not_a_reset() {
     s.app.send(Job::Set(vec![("hags".into(), false)]));
     s.app.send(Job::Look);
     s.draw(vec![]);
-    assert!(s.app.view().unwrap().reset.is_empty());
+    assert!(s.app.view().unwrap().changed.is_empty());
 }
 
 #[test]
