@@ -42,7 +42,8 @@ try {
     }
   }
   [IO.File]::Copy($new, $app, $true)
-  if ((Get-FileHash -LiteralPath $app -Algorithm SHA256).Hash -ne $env:LO_HASH) { throw 'The new file is damaged.' }
+  $sha = [Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($app))
+  if ([BitConverter]::ToString($sha).Replace('-', '') -ne $env:LO_HASH) { throw 'The new file is damaged.' }
   foreach ($file in $old, $new) { try { [IO.File]::Delete($file) } catch { } }
 } catch {
   if ($moved) { [IO.File]::Delete($app); [IO.File]::Move($old, $app) }

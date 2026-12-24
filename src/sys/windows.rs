@@ -35,6 +35,22 @@ use windows_sys::core::{PCWSTR, w};
 
 const NO_WINDOW: u32 = 0x0800_0000;
 const NEW_CONSOLE: u32 = 0x0000_0010;
+/// Started from a PowerShell 7 terminal, this points at modules the PowerShell in Windows can't load. Without
+/// it, that one uses its own.
+const PS7_MODULES: &str = "PSModulePath";
+
+/// The PowerShell command that puts `new` in the place of `app` once process `pid` is gone.
+pub fn swap_command(app: &Path, new: &Path, sha256: &str, pid: u32) -> Command {
+    let mut c = Command::new(Windows::full_path(r"WindowsPowerShell\v1.0\powershell.exe"));
+    c.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", crate::update::SWAP])
+        .env("LO_APP", app)
+        .env("LO_NEW", new)
+        .env("LO_HASH", sha256)
+        .env("LO_PID", pid.to_string())
+        .env_remove(PS7_MODULES)
+        .current_dir(Windows::system32());
+    c
+}
 
 fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
     s.as_ref().encode_wide().chain([0]).collect()
@@ -742,6 +758,7 @@ impl Sys for Windows {
         let path = Self::full_path(program);
         let out = Command::new(&path)
             .args(args)
+            .env_remove(PS7_MODULES)
             .current_dir(Self::system32())
             .creation_flags(NO_WINDOW)
             .output()
@@ -787,6 +804,7 @@ impl Sys for Windows {
     fn terminal(&self, command: &str) -> Res<()> {
         Command::new(Self::full_path(r"WindowsPowerShell\v1.0\powershell.exe"))
             .args(["-NoProfile", "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", command])
+            .env_remove(PS7_MODULES)
             .current_dir(Self::system32())
             .creation_flags(NEW_CONSOLE)
             .spawn()
@@ -796,13 +814,7 @@ impl Sys for Windows {
 
     fn swap_program(&self, new: &str, sha256: &str) -> Res<()> {
         let app = std::env::current_exe().map_err(|e| format!("Couldn't find the app's own file: {e}"))?;
-        Command::new(Self::full_path(r"WindowsPowerShell\v1.0\powershell.exe"))
-            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", crate::update::SWAP])
-            .env("LO_APP", app)
-            .env("LO_NEW", new)
-            .env("LO_HASH", sha256)
-            .env("LO_PID", std::process::id().to_string())
-            .current_dir(Self::system32())
+        swap_command(&app, Path::new(new), sha256, std::process::id())
             .creation_flags(NEW_CONSOLE)
             .spawn()
             .map(drop)

@@ -6,7 +6,7 @@ use latency_optimizer::catalog::{Catalog, Tweak};
 use latency_optimizer::engine::{self, Saved};
 use latency_optimizer::reg::{Data, Key};
 use latency_optimizer::sys::Sys;
-use latency_optimizer::sys::windows::Windows;
+use latency_optimizer::sys::windows::{Windows, swap_command};
 use sha2::Digest;
 
 /// A key that's gone again when the test ends, even if it fails.
@@ -215,16 +215,14 @@ fn an_update_replaces_the_program_or_leaves_it_alone() {
         let (app, next) = (dir.join("App.exe"), dir.join("new-version"));
         std::fs::write(&app, &old).unwrap();
         std::fs::write(&next, &new).unwrap();
-        let status = std::process::Command::new(&shell)
-            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", latency_optimizer::update::SWAP])
-            .env("LO_APP", &app)
-            .env("LO_NEW", &next)
-            .env("LO_HASH", hash)
-            .env("LO_PID", "4294967292")
-            .status()
-            .unwrap();
-        assert!(status.success());
-        assert!(std::fs::read(&app).unwrap() == *want);
+        // Stands in for the app: a program that's still open for about a second.
+        let ping = system.join("ping.exe");
+        let mut open = std::process::Command::new(ping).args(["-n", "2", "127.0.0.1"]).spawn().unwrap();
+        let out = swap_command(&app, &next, &hash, open.id()).output().unwrap();
+        open.wait().unwrap();
+        let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        assert!(out.status.success(), "{said}");
+        assert!(std::fs::read(&app).unwrap() == *want, "{said}");
         assert!(!dir.join("App.exe.old").exists());
         std::thread::sleep(std::time::Duration::from_secs(1));
         let _ = std::fs::remove_dir_all(&dir);
