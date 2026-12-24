@@ -1,0 +1,59 @@
+# Makes a GitHub release with the .exe. To start it, push a version tag:
+#
+#   git tag 0.2.0
+#   git push origin 0.2.0
+#
+# Making the release on GitHub's website works too. Then this adds the files to it.
+name: Release
+
+on:
+  push:
+    tags: ["v*", "[0-9]*"]
+
+permissions:
+  contents: write
+
+env:
+  RUSTUP_TOOLCHAIN: 1.97.0
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: rustup toolchain install 1.97.0 --profile minimal
+      - name: The tag has to match the version in Cargo.toml
+        shell: pwsh
+        run: |
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          if ($env:GITHUB_REF_NAME.TrimStart("v") -ne $version) {
+            throw "The tag is $env:GITHUB_REF_NAME but Cargo.toml says $version. Change one of them."
+          }
+      - name: Tests
+        run: cargo test --locked
+      - name: Build
+        run: cargo build --locked --release
+      - name: Pack
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory pack | Out-Null
+          Copy-Item target\release\LatencyOptimizer.exe, LICENSE, THIRD-PARTY.md pack
+          Copy-Item assets\fonts\*-OFL.txt pack
+          Compress-Archive pack\* "LatencyOptimizer-$env:GITHUB_REF_NAME.zip"
+          Copy-Item target\release\LatencyOptimizer.exe .
+          $hash = (Get-FileHash LatencyOptimizer.exe -Algorithm SHA256).Hash
+          "SHA-256 of LatencyOptimizer.exe: ``$hash``" | Out-File notes.md -Encoding utf8
+      - name: Publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $files = "LatencyOptimizer.exe", "LatencyOptimizer-$tag.zip"
+          gh release view $tag 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag @files --clobber
+          } else {
+            gh release create $tag @files --title "Latency Optimizer $tag" --notes-file notes.md --generate-notes
+          }
