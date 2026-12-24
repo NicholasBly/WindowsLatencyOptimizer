@@ -1,9 +1,11 @@
-# Makes a GitHub release with the .exe. To start it, push a version tag:
+# Makes a GitHub release with the .exe and its checksums. To start it, push a version tag:
 #
 #   git tag 0.2.0
 #   git push origin 0.2.0
 #
-# Making the release on GitHub's website works too. Then this adds the files to it.
+# Don't publish the release on the website yourself. With "Enable release immutability" turned on in the
+# repo's settings, nothing can be added after publishing, so this puts the files in a draft first and then
+# publishes it. A draft you saved on the website with your own text is fine: this adds the files to it.
 name: Release
 
 on:
@@ -42,18 +44,36 @@ jobs:
           Copy-Item assets\fonts\*-OFL.txt pack
           Compress-Archive pack\* "LatencyOptimizer-$env:GITHUB_REF_NAME.zip"
           Copy-Item target\release\LatencyOptimizer.exe .
-          $hash = (Get-FileHash LatencyOptimizer.exe -Algorithm SHA256).Hash
-          "SHA-256 of LatencyOptimizer.exe: ``$hash``" | Out-File notes.md -Encoding utf8
+          # The usual format, so `sha256sum --check` can read it.
+          $sums = foreach ($file in "LatencyOptimizer.exe", "LatencyOptimizer-$env:GITHUB_REF_NAME.zip") {
+            "$((Get-FileHash $file -Algorithm SHA256).Hash.ToLower())  $file"
+          }
+          [IO.File]::WriteAllText("$PWD\SHA256SUMS.txt", ($sums -join "`n") + "`n")
+          "**SHA-256**`n`n``````text`n$($sums -join "`n")`n``````" | Out-File notes.md -Encoding utf8
       - name: Publish
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = $env:GITHUB_REF_NAME
-          $files = "LatencyOptimizer.exe", "LatencyOptimizer-$tag.zip"
-          gh release view $tag 2>$null | Out-Null
-          if ($LASTEXITCODE -eq 0) {
+          $files = "LatencyOptimizer.exe", "LatencyOptimizer-$tag.zip", "SHA256SUMS.txt"
+          $draft = gh release view $tag --json isDraft --jq .isDraft 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag @files --draft --verify-tag --title "Latency Optimizer $tag" --notes-file notes.md --generate-notes
+          } elseif ($draft -eq "true") {
             gh release upload $tag @files --clobber
           } else {
-            gh release create $tag @files --title "Latency Optimizer $tag" --notes-file notes.md --generate-notes
+            # Published by hand. This only works without release immutability, and never replaces a file.
+            gh release upload $tag @files
           }
+          if ($LASTEXITCODE -ne 0) {
+            if ($draft -eq "false") { throw "Release $tag was already published, so its files stay as they are. Use a new version number." }
+            throw "The files couldn't be uploaded."
+          }
+          gh release edit $tag --draft=false
+          if ($LASTEXITCODE -ne 0) { throw "The release is still a draft. Publish it on the Releases page." }
+          $locked = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$tag" --jq .immutable
+          if ($locked -ne "true") {
+            echo "::warning::This release can still be changed. Turn on 'Enable release immutability' under Settings > General > Releases."
+          }
+          exit 0

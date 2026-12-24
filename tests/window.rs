@@ -5,6 +5,7 @@ use latency_optimizer::app::{Core, Job};
 use latency_optimizer::catalog::{ActionKind, Catalog, Page};
 use latency_optimizer::driver::Stage;
 use latency_optimizer::hw::Hardware;
+use latency_optimizer::sys::Sys;
 use latency_optimizer::sys::fake::{Fake, amd, desktop, laptop};
 use latency_optimizer::ui::{App, Tab};
 use latency_optimizer::watch::What;
@@ -211,7 +212,8 @@ fn click_words(s: &mut Screen, words: &str) {
     };
     let out = s.ctx.run_ui(input, |ui| s.app.frame(ui));
     let nodes = out.platform_output.accesskit_update.expect("names for screen readers").nodes;
-    let found = nodes.iter().find(|(_, n)| n.label() == Some(words) && n.bounds().is_some());
+    let found =
+        nodes.iter().find(|(_, n)| (n.label() == Some(words) || n.value() == Some(words)) && n.bounds().is_some());
     let area = found.unwrap_or_else(|| panic!("\"{words}\" isn't on the screen")).1.bounds().unwrap();
     s.click(Pos2::new(((area.x0 + area.x1) / 2.0) as f32, ((area.y0 + area.y1) / 2.0) as f32));
 }
@@ -368,4 +370,87 @@ fn switching_between_desktop_and_laptop_is_remembered() {
     assert!(after < before, "a laptop gets a shorter list: {after} vs {before}");
     let again = Core::new(Arc::new(s.sys.clone()), Arc::new(Catalog::built_in()));
     assert_eq!(again.view.form, latency_optimizer::catalog::Form::Laptop);
+}
+
+/// Like a program file, as far as the app checks before it looks at the hash.
+const PROGRAM: &[u8] = b"MZ this is version 99";
+
+#[test]
+fn an_update_is_offered_checked_and_handed_over() {
+    let mut s = Screen::just_opened(desktop(), vec2(1180.0, 1400.0), |sys| sys.release("99.0.0", PROGRAM, PROGRAM));
+    s.app.send(Job::CheckUpdate);
+    s.draw(vec![]);
+    let before = s.sys.world();
+    click_words(&mut s, "Update now");
+    let opened = s.sys.opened();
+    assert_eq!(opened.iter().filter(|o| o.starts_with("swap: ")).count(), 1, "{opened:?}");
+    assert!(s.sys.world().reg == before.reg);
+    // Only secure addresses, and never curl's own settings file.
+    let asked: Vec<String> = s.sys.ran().into_iter().filter(|c| c.starts_with("curl.exe")).collect();
+    assert_eq!(asked.len(), 2);
+    assert!(asked.iter().all(|c| c.starts_with("curl.exe -q ") && c.contains("--proto =https")), "{asked:?}");
+}
+
+#[test]
+fn a_download_that_is_not_the_real_file_is_thrown_away() {
+    for served in [b"MZ this is something bad".as_slice(), b"MZ this is version 98", b""] {
+        let mut s = Screen::just_opened(desktop(), vec2(1180.0, 1400.0), |sys| sys.release("99.0.0", PROGRAM, served));
+        s.app.send(Job::CheckUpdate);
+        s.draw(vec![]);
+        click_words(&mut s, "Update now");
+        assert!(!s.sys.opened().iter().any(|o| o.starts_with("swap: ")));
+        assert!(s.app.messages().iter().any(|m| m.contains("doesn't match")), "{:?}", s.app.messages());
+        assert!(!s.sys.file_exists(r"C:\ProgramData\LatencyOptimizer\Update\new-version"));
+    }
+}
+
+#[test]
+fn checking_for_updates_says_what_it_found_and_can_be_turned_off() {
+    let mut s = Screen::just_opened(desktop(), vec2(1180.0, 1400.0), |sys| sys.release("0.0.1", PROGRAM, PROGRAM));
+    s.app.send(Job::CheckUpdate);
+    s.draw(vec![]);
+    assert!(s.app.messages()[0].starts_with("You have the newest version"), "{:?}", s.app.messages());
+    assert!(!s.app.view().unwrap().settings.skip_update_check, "on unless you turn it off");
+    s.app.send(Job::CheckOnStartup(false));
+    s.draw(vec![]);
+    assert!(s.app.view().unwrap().settings.skip_update_check);
+    assert!(latency_optimizer::settings::Settings::load(&s.sys).skip_update_check, "and it's remembered");
+}
+
+#[test]
+fn the_startup_check_follows_the_switch() {
+    use latency_optimizer::app::{Event, start};
+    use std::time::Duration;
+    let cat = Arc::new(Catalog::built_in());
+    let found = |online: bool, skip: bool| {
+        let sys = Fake::new(&cat, desktop());
+        sys.release("99.0.0", PROGRAM, PROGRAM);
+        latency_optimizer::settings::Settings { skip_update_check: skip, ..Default::default() }.save(&sys).unwrap();
+        let (_jobs, events) = start(Arc::new(sys.clone()), cat.clone(), online, || {});
+        let mut wait = Duration::from_secs(20);
+        while let Ok(e) = events.recv_timeout(wait) {
+            match e {
+                Event::Update(r) => return r.version == "99.0.0",
+                Event::Idle if skip || !online => wait = Duration::from_millis(300),
+                _ => {}
+            }
+        }
+        assert!(!sys.ran().iter().any(|c| c.starts_with("curl")), "it's off, so it doesn't even ask");
+        false
+    };
+    assert!(found(true, false));
+    assert!(!found(true, true));
+    assert!(!found(false, false));
+}
+
+#[test]
+fn the_links_at_the_bottom_go_to_the_right_pages() {
+    let mut s = Screen::new(desktop(), vec2(1180.0, 800.0));
+    for (name, page) in [("GitHub", ""), ("Report issue", "/issues"), ("Discussions", "/discussions")] {
+        click_words(&mut s, name);
+        assert_eq!(
+            s.sys.opened().last().unwrap(),
+            &format!("https://github.com/NicholasBly/WindowsLatencyOptimizer{page}")
+        );
+    }
 }

@@ -1,0 +1,9 @@
+# Every text file has LF line endings, on Windows too. Otherwise Git turns them into CRLF there and shows
+# files as changed that nobody touched.
+* text=auto eol=lf
+# These have to stay exactly as they are.
+tests/fixtures/* -text
+*.pow binary
+*.ttf binary
+*.png binary
+*.ico binary

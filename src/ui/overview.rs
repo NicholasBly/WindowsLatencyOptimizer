@@ -71,6 +71,7 @@ impl App {
                 );
             });
         });
+        self.updates(ui, v);
         ui.add_space(4.0);
         let thanks = RichText::new(CREDITS).font(body(12.0)).color(FAINT);
         ui.add(egui::Label::new(thanks).wrap());
@@ -140,6 +141,38 @@ impl App {
                 }
             });
         ui.add_space(22.0);
+    }
+
+    fn updates(&mut self, ui: &mut Ui, v: &View) {
+        list(ui, |ui| {
+            head(ui, |ui| {
+                ui.label(strong("Updates"));
+            });
+            row(ui, |ui| {
+                split(
+                    ui,
+                    200.0,
+                    |ui| {
+                        ui.label(strong("Check for updates on startup"));
+                        let text =
+                            "Asks GitHub if there's a newer version of this app. You decide if it gets installed.";
+                        ui.add(egui::Label::new(muted(text)).wrap());
+                    },
+                    |ui| {
+                        let on = !v.settings.skip_update_check;
+                        let eye = if on { Eye::Open } else { Eye::Closed };
+                        if eye_switch(ui, eye, false, "Check for updates on startup").clicked() {
+                            self.send(Job::CheckOnStartup(!on));
+                        }
+                        ui.add_enabled_ui(self.busy.is_none(), |ui| {
+                            if button(ui, "", "Check now", Look::Plain).clicked() {
+                                self.send(Job::CheckUpdate);
+                            }
+                        });
+                    },
+                );
+            });
+        });
     }
 
     /// GitHub's contribution graph, with one square per tweak instead of one per day.

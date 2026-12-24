@@ -43,6 +43,8 @@ pub trait Sys: Send + Sync {
     fn open(&self, target: &str, args: &str) -> Res<()>;
     /// Runs a command in a new PowerShell window that stays open, so the user can watch it.
     fn terminal(&self, command: &str) -> Res<()>;
+    /// Starts the window that replaces this program with `new` as soon as it's closed, then opens it again.
+    fn swap_program(&self, new: &str, sha256: &str) -> Res<()>;
     /// Asks the user for a file. `save_as` is a suggested name when saving, `None` when opening.
     fn pick_file(&self, title: &str, extension: &str, save_as: Option<&str>) -> Option<String>;
 

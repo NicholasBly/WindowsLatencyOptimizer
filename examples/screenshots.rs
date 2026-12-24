@@ -148,6 +148,12 @@ fn updated_pc() -> Core {
     Core::new(Arc::new(Fake::from_world(hw, sys.world())), cat)
 }
 
+fn updating_pc() -> Core {
+    let sys = used(desktop());
+    sys.release("0.3.0", b"MZ", b"MZ");
+    Core::new(Arc::new(sys), Arc::new(Catalog::built_in()))
+}
+
 /// A fresh Windows, with the old setup waiting on another drive.
 fn reinstalled_pc() -> Core {
     const FILE: &str = r"D:\\My Latency Optimizer setup.reg";
@@ -250,6 +256,8 @@ fn main() {
     special("search", window, used_pc(desktop()), &|app| app.search_for("nvidia"));
     special("laptop", window, used_pc(laptop()), &|_| {});
     special("small", vec2(940.0, 620.0), used_pc(desktop()), &|app| app.go(Tab::Tweaks(Page::Latency)));
+    special("update", window, updating_pc(), &|app| app.send(Job::CheckUpdate));
+    special("overview-end", vec2(1180.0, 1500.0), used_pc(desktop()), &|app| app.go(Tab::Overview));
     special("changed", window, updated_pc(), &|app| app.go(Tab::Overview));
     special("changed-page", window, updated_pc(), &|app| app.go(Tab::Tweaks(Page::Input)));
     special("setup", window, reinstalled_pc(), &|app| app.send(Job::OpenSetup));

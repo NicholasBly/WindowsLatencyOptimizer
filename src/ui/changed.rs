@@ -1,11 +1,12 @@
-//! The banner that says what a Windows update or another tool changed.
+//! The banners on top: a new version of the app, and what a Windows update or another tool changed.
 
 use super::theme::*;
 use super::widgets::*;
 use super::{App, Tab};
 use crate::app::{Job, View};
-use crate::catalog::Page;
+use crate::catalog::{ActionKind, Page};
 use crate::driver::Stage;
+use crate::update;
 use crate::watch::{Change, What};
 use egui::{CursorIcon, RichText, Sense, Ui};
 use egui_phosphor::regular as icon;
@@ -18,6 +19,41 @@ fn count(n: usize) -> String {
 }
 
 impl App {
+    /// "There's a new version."
+    pub(super) fn update_banner(&mut self, ui: &mut Ui, v: &View) {
+        // Not in the middle of a driver install. That continues after a restart and needs this same program.
+        if v.hw.safe_mode || v.settings.driver.stage != Stage::GetReady {
+            return;
+        }
+        let Some(release) = self.update.clone() else { return };
+        callout(ui, icon::ARROW_CIRCLE_UP, BLUE, |ui| {
+            ui.label(strong(format!("Version {} is out", release.version)));
+            let text = format!(
+                "You have {}. The app closes, a PowerShell window swaps the file, and it opens again. Your settings stay.",
+                update::CURRENT
+            );
+            ui.add(egui::Label::new(muted(text)).wrap());
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.add_enabled_ui(self.busy.is_none(), |ui| {
+                    if button(ui, icon::DOWNLOAD_SIMPLE, "Update now", Look::Primary).clicked() {
+                        self.send(Job::InstallUpdate(Box::new(release.clone())));
+                    }
+                });
+                if button(ui, "", "What's new", Look::Plain).clicked() {
+                    self.send(Job::Do(ActionKind::Open(release.page.clone())));
+                }
+                if button(ui, "", "Later", Look::Quiet)
+                    .on_hover_text("Asks again the next time you open the app")
+                    .clicked()
+                {
+                    self.update = None;
+                }
+            });
+        });
+        ui.add_space(18.0);
+    }
+
     /// The whole story on the first page, one line on the others.
     pub(super) fn changed_banner(&mut self, ui: &mut Ui, v: &View) {
         // A driver install resets a lot on purpose, and its last step already lists what to turn back on.

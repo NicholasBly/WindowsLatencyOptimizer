@@ -18,6 +18,7 @@ use crate::power::Pick;
 use crate::priority;
 use crate::setup::Loaded;
 use crate::timer::Score;
+use crate::update::Release;
 use crate::watch::What;
 use egui::{
     Align, Align2, Area, Color32, ColorImage, Context, CornerRadius, CursorIcon, Frame, Id, Layout, Margin, Modal,
@@ -168,6 +169,8 @@ pub struct App {
     /// Changes from outside that got unticked in the banner.
     left_alone: HashSet<What>,
     all_changes: bool,
+    /// A newer version of the app, until it's installed or put off.
+    update: Option<Release>,
     scores: Vec<Score>,
     hex: String,
     hex_problem: Option<String>,
@@ -214,6 +217,7 @@ impl App {
             no_point: false,
             left_alone: HashSet::new(),
             all_changes: false,
+            update: None,
             scores: vec![],
             hex: String::new(),
             hex_problem: None,
@@ -328,6 +332,7 @@ impl App {
                     }
                     self.scores = scores;
                 }
+                Event::Update(release) => self.update = Some(release),
                 Event::Setup(loaded) => self.popup = Some(Popup::Setup(loaded)),
                 Event::Quit => ctx.send_viewport_cmd(ViewportCommand::Close),
             }
@@ -373,6 +378,7 @@ impl App {
                 Frame::new().inner_margin(Margin { left: 32, right: 32, top: 26, bottom: 40 }).show(ui, |ui| {
                     ui.set_max_width(ui.available_width().min(900.0));
                     if self.search.trim().is_empty() {
+                        self.update_banner(ui, &view);
                         self.changed_banner(ui, &view);
                         self.page(ui, &view);
                     } else {
@@ -437,7 +443,9 @@ impl App {
                         ui.spacing_mut().item_spacing.y = 1.0;
                         ui.add_space(3.0);
                         ui.label(RichText::new("Latency Optimizer").font(heading(16.0)));
-                        ui.label(RichText::new("by Nicholas Bly").font(body(12.0)).color(FAINT));
+                        let version = if self.demo { "demo" } else { concat!("v", env!("CARGO_PKG_VERSION")) };
+                        let by = format!("by Nicholas Bly, {version}");
+                        ui.label(RichText::new(by).font(body(12.0)).color(FAINT));
                     });
                 });
                 ui.add_space(12.0);
@@ -447,17 +455,21 @@ impl App {
                 Panel::bottom("side-foot").resizable(false).show_separator_line(false).frame(Frame::new()).show_inside(
                     ui,
                     |ui| {
+                        ui.add_space(4.0);
                         ui.horizontal(|ui| {
-                            if button(ui, icon::GITHUB_LOGO, "GitHub", Look::Quiet).clicked() {
-                                self.send(Job::Do(ActionKind::Open(crate::app::REPO.into())));
+                            ui.spacing_mut().item_spacing.x = 11.0;
+                            ui.add_space(4.0);
+                            for (name, hint, page) in [
+                                ("GitHub", "The app's page on GitHub", crate::app::REPO),
+                                ("Report issue", "Something doesn't work? Say so here", crate::app::ISSUES),
+                                ("Discussions", "Suggest a tweak or a change", crate::app::DISCUSSIONS),
+                            ] {
+                                if link(ui, name).on_hover_text(hint).clicked() {
+                                    self.send(Job::Do(ActionKind::Open(page.into())));
+                                }
                             }
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                ui.add_space(6.0);
-                                let version =
-                                    if self.demo { "Demo".into() } else { format!("v{}", env!("CARGO_PKG_VERSION")) };
-                                ui.label(RichText::new(version).font(body(12.0)).color(FAINT));
-                            });
                         });
+                        ui.add_space(4.0);
                     },
                 );
 

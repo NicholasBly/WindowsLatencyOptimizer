@@ -42,6 +42,8 @@ struct Extra {
     bitlocker: bool,
     /// The file that gets picked the next time a file window opens.
     pick: Option<String>,
+    /// What the pretend internet has at an address.
+    web: BTreeMap<String, Vec<u8>>,
     clock: u32,
 }
 
@@ -313,6 +315,14 @@ impl Fake {
         Fake { world: Arc::new(Mutex::new(world)), extra: Arc::default(), hw }
     }
 
+    /// Puts a release on the pretend GitHub. `served` is what really downloads.
+    pub fn release(&self, tag: &str, file: &[u8], served: &[u8]) {
+        let answer = crate::update::pretend_answer(tag, file);
+        let page = format!("{}/releases/download/{tag}/LatencyOptimizer.exe", crate::app::REPO);
+        guard(&self.extra).web =
+            [(crate::update::LATEST.to_string(), answer.into_bytes()), (page, served.to_vec())].into();
+    }
+
     pub fn pretend_bitlocker(&self) {
         guard(&self.extra).bitlocker = true;
     }
@@ -509,6 +519,13 @@ impl Sys for Fake {
                 self.set(&key, "ConfigFlags", &Data::Dword(u32::from(args[0] == "/disable-device")))?;
                 Output { code: 3010, text: String::new() }
             }
+            "curl.exe" => {
+                let (url, file) = (args[args.len() - 1], args[args.len() - 2]);
+                let answer = guard(&self.extra).web.get(url).cloned();
+                let Some(answer) = answer else { return Ok(Output { code: 22, text: String::new() }) };
+                self.write_file(file, &answer)?;
+                Output::default()
+            }
             "reg.exe" => {
                 self.write_file(args[2], b"Windows Registry Editor Version 5.00")?;
                 Output::default()
@@ -526,6 +543,11 @@ impl Sys for Fake {
 
     fn terminal(&self, command: &str) -> Res<()> {
         guard(&self.extra).opened.push(format!("terminal: {command}"));
+        Ok(())
+    }
+
+    fn swap_program(&self, new: &str, sha256: &str) -> Res<()> {
+        guard(&self.extra).opened.push(format!("swap: {new} {sha256}"));
         Ok(())
     }
 

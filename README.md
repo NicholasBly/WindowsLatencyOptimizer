@@ -37,6 +37,9 @@ Windows may say it doesn't know this app, because the file isn't signed with a p
 - **Your setup in one file.** Export everything that's turned on to a `.reg` file, and load it again after reinstalling
   Windows.
 
+- **Updates itself.** It asks GitHub for a newer version when it opens, and you decide if it gets installed. The switch
+  for that is at the bottom of the first page. That one question is all the app sends by itself.
+
 ![The banner that shows what a Windows update changed](docs/screenshots/changed.png)
 
 ## Good to know
@@ -58,6 +61,21 @@ card or network adapter need the app. The file says at the top which ones those 
 
 Only open files from people you trust. The app itself only does things from its own list, but double-clicking a `.reg`
 file does whatever is in it.
+
+## Is my download the real one?
+
+Every release has a `SHA256SUMS.txt`. In PowerShell, this should print the same code as in that file:
+
+```
+Get-FileHash LatencyOptimizer.exe
+```
+
+When the app updates itself it does this check for you, and throws the file away if it doesn't match.
+
+## Something broken, or an idea?
+
+[Report an issue](https://github.com/NicholasBly/WindowsLatencyOptimizer/issues) if something doesn't work, or suggest a
+tweak in the [discussions](https://github.com/NicholasBly/WindowsLatencyOptimizer/discussions).
 
 ## Add your own tweak
 
@@ -113,6 +131,12 @@ type that in **View > Terminal**.
   git push origin 0.2.0
   ```
 
+  It uploads the `.exe`, a zip and `SHA256SUMS.txt` to a draft first and then publishes it. That order matters if
+  **Settings > General > Releases > Enable release immutability** is on, because then nothing can be added or swapped
+  after publishing. So push the tag and let it do the rest, instead of publishing the release on the website.
+
+  The app's own updater looks for a file called `LatencyOptimizer.exe` in the newest release, so keep that name.
+
 - **Try on real Windows** is one you start by hand. It turns every tweak on and off on a throwaway machine and
   checks that nothing is left behind.
 
@@ -124,6 +148,7 @@ type that in **View > Terminal**.
 | `src/engine.rs` | Turns tweaks on and off, and checks what's on |
 | `src/watch.rs` | Remembers every setting and finds what something else changed |
 | `src/setup.rs` | Exports and loads a setup |
+| `src/update.rs` | Finds, checks and installs a new version |
 | `src/sys/windows.rs` | The only file that talks to Windows |
 | `src/sys/fake.rs` | A pretend PC for the tests and `--demo` |
 | `src/app.rs` | Background work, so the window never freezes |

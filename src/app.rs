@@ -15,6 +15,7 @@ use crate::settings::Settings;
 use crate::setup::{self, Item, Loaded};
 use crate::sys::{Res, Sys};
 use crate::timer::{self, Score};
+use crate::update::{self, Release};
 use crate::watch::{Change, Seen, Way, What};
 use crate::{hosts, priority, tasks};
 use std::collections::BTreeMap;
@@ -22,6 +23,8 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 pub const REPO: &str = "https://github.com/NicholasBly/WindowsLatencyOptimizer";
+pub const ISSUES: &str = "https://github.com/NicholasBly/WindowsLatencyOptimizer/issues";
+pub const DISCUSSIONS: &str = "https://github.com/NicholasBly/WindowsLatencyOptimizer/discussions";
 pub const LIMIT_NVPSTATE: &str = "https://github.com/NicholasBly/limit-nvpstate/releases/latest";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -64,6 +67,10 @@ pub enum Job {
     PutBack(Vec<What>),
     /// Fine with how these are now, so stop asking.
     KeepChanges(Vec<What>),
+    /// Whether to look for a new version of the app every time it opens.
+    CheckOnStartup(bool),
+    CheckUpdate,
+    InstallUpdate(Box<Release>),
     /// Saves everything that's turned on to a .reg file.
     ExportSetup,
     /// Picks such a file and shows what's in it.
@@ -177,6 +184,8 @@ pub enum Event {
     Idle,
     Toast(Level, String),
     Scores(Vec<Score>),
+    /// There's a newer version of the app.
+    Update(Release),
     /// What's in a setup file that was just picked.
     Setup(Loaded),
     /// The PC is about to restart, so the window should close.
@@ -879,6 +888,27 @@ impl Core {
                 self.keep_changes(&list, emit);
                 Ok(None)
             }
+            Job::CheckOnStartup(on) => {
+                self.view.settings.skip_update_check = !on;
+                self.save_settings(emit);
+                Ok(None)
+            }
+            Job::CheckUpdate => {
+                emit(Event::Busy { text: "Asking GitHub".into(), done: 0, total: 0 });
+                let Some(release) = update::check(&*sys)? else {
+                    return Ok(Some(format!("You have the newest version, {}.", update::CURRENT)));
+                };
+                emit(Event::Update(release));
+                Ok(None)
+            }
+            Job::InstallUpdate(release) => {
+                let text = format!("Downloading version {}", release.version);
+                emit(Event::Busy { text, done: 0, total: 0 });
+                update::install(&*sys, &release)?;
+                self.log(&format!("Updating the app from {} to {}", update::CURRENT, release.version));
+                emit(Event::Quit);
+                Ok(None)
+            }
             Job::ExportSetup => {
                 // Fresh, in case another tool changed something while the window was open.
                 self.look_settings();
@@ -1235,16 +1265,24 @@ fn history(sys: &dyn Sys) -> Vec<String> {
 }
 
 /// Starts the background thread. `wake` is called whenever there's something new to draw.
-pub fn start(sys: Arc<dyn Sys>, cat: Arc<Catalog>, wake: impl Fn() + Send + 'static) -> (Sender<Job>, Receiver<Event>) {
+///
+/// `online` says whether it may look for updates, if that's turned on.
+pub fn start(
+    sys: Arc<dyn Sys>,
+    cat: Arc<Catalog>,
+    online: bool,
+    wake: impl Fn() + Clone + Send + 'static,
+) -> (Sender<Job>, Receiver<Event>) {
     let (jobs, inbox) = channel::<Job>();
     let (outbox, events) = channel::<Event>();
     std::thread::spawn(move || {
+        let (late, wake_late) = (outbox.clone(), wake.clone());
         let mut emit = |e: Event| {
             let _ = outbox.send(e);
             wake();
         };
         // If something goes badly wrong in here, say so instead of leaving a window that does nothing.
-        let mut core = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| Core::new(sys, cat))) {
+        let mut core = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| Core::new(sys.clone(), cat))) {
             Ok(core) => core,
             Err(_) => {
                 emit(Event::Toast(
@@ -1256,6 +1294,17 @@ pub fn start(sys: Arc<dyn Sys>, cat: Arc<Catalog>, wake: impl Fn() + Send + 'sta
         };
         emit(Event::View(Arc::new(core.view.clone())));
         emit(Event::Idle);
+        // In a thread of its own, so a slow connection never holds up a click. If it doesn't work, it doesn't
+        // say so: nobody asked.
+        if online && !core.view.settings.skip_update_check && !core.view.hw.safe_mode {
+            std::thread::spawn(move || {
+                update::clean_up(&*sys);
+                if let Ok(Some(release)) = update::check(&*sys) {
+                    let _ = late.send(Event::Update(release));
+                    wake_late();
+                }
+            });
+        }
         while let Ok(job) = inbox.recv() {
             let safe = std::panic::AssertUnwindSafe(|| core.run(job, &mut emit));
             if std::panic::catch_unwind(safe).is_err() {

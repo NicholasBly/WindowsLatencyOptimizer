@@ -7,6 +7,7 @@ use latency_optimizer::engine::{self, Saved};
 use latency_optimizer::reg::{Data, Key};
 use latency_optimizer::sys::Sys;
 use latency_optimizer::sys::windows::Windows;
+use sha2::Digest;
 
 /// A key that's gone again when the test ends, even if it fails.
 struct Sandbox {
@@ -193,4 +194,39 @@ fn every_tweak_on_this_machine() {
         }
     }
     assert!(different.is_empty(), "these didn't go back:\n{}", different.join("\n"));
+}
+
+/// The window that swaps the program for a new version, with two harmless programs from Windows itself.
+#[test]
+fn an_update_replaces_the_program_or_leaves_it_alone() {
+    let system = std::path::PathBuf::from(std::env::var("SystemRoot").unwrap()).join("System32");
+    let shell = system.join(r"WindowsPowerShell\v1.0\powershell.exe");
+    let works = std::process::Command::new(&shell).args(["-NoProfile", "-Command", "'it ' + 'works'"]).output();
+    if !works.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("it works")) {
+        println!("Skipped: there's no PowerShell here");
+        return;
+    }
+    let (old, new) =
+        (std::fs::read(system.join("whoami.exe")).unwrap(), std::fs::read(system.join("hostname.exe")).unwrap());
+    let good: String = sha2::Sha256::digest(&new).iter().map(|b| format!("{b:02x}")).collect();
+    for (hash, want) in [(good, &new), ("00".repeat(32), &old)] {
+        let dir = std::env::temp_dir().join(format!("it's a [test] {}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (app, next) = (dir.join("App.exe"), dir.join("new-version"));
+        std::fs::write(&app, &old).unwrap();
+        std::fs::write(&next, &new).unwrap();
+        let status = std::process::Command::new(&shell)
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", latency_optimizer::update::SWAP])
+            .env("LO_APP", &app)
+            .env("LO_NEW", &next)
+            .env("LO_HASH", hash)
+            .env("LO_PID", "4294967292")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        assert!(std::fs::read(&app).unwrap() == *want);
+        assert!(!dir.join("App.exe.old").exists());
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

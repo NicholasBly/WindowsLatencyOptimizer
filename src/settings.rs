@@ -15,6 +15,8 @@ pub struct Settings {
     pub wanted: BTreeSet<String>,
     pub wanted_nvidia: BTreeSet<String>,
     pub wanted_priority: Option<u32>,
+    /// Checking for updates on startup is on unless this says otherwise.
+    pub skip_update_check: bool,
     pub guides_done: BTreeSet<String>,
     pub driver: Job,
 }

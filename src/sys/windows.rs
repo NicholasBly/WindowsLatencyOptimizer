@@ -794,6 +794,21 @@ impl Sys for Windows {
             .map_err(|e| format!("Couldn't open PowerShell: {e}"))
     }
 
+    fn swap_program(&self, new: &str, sha256: &str) -> Res<()> {
+        let app = std::env::current_exe().map_err(|e| format!("Couldn't find the app's own file: {e}"))?;
+        Command::new(Self::full_path(r"WindowsPowerShell\v1.0\powershell.exe"))
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", crate::update::SWAP])
+            .env("LO_APP", app)
+            .env("LO_NEW", new)
+            .env("LO_HASH", sha256)
+            .env("LO_PID", std::process::id().to_string())
+            .current_dir(Self::system32())
+            .creation_flags(NEW_CONSOLE)
+            .spawn()
+            .map(drop)
+            .map_err(|e| format!("Couldn't open PowerShell: {e}"))
+    }
+
     fn pick_file(&self, title: &str, extension: &str, save_as: Option<&str>) -> Option<String> {
         let mut buf = [0u16; 1024];
         if let Some(name) = save_as {

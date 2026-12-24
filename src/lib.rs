@@ -24,4 +24,5 @@ pub mod sys;
 pub mod tasks;
 pub mod timer;
 pub mod ui;
+pub mod update;
 pub mod watch;

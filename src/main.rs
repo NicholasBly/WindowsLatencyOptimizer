@@ -155,7 +155,7 @@ fn window(sys: Option<Arc<dyn Sys>>) -> ExitCode {
             let sys = sys.clone();
             std::thread::spawn(move || app::update_installed_copy(&*sys));
         }
-        let (jobs, events) = app::start(sys.clone(), cat.clone(), move || wake.request_repaint());
+        let (jobs, events) = app::start(sys.clone(), cat.clone(), !demo, move || wake.request_repaint());
         App::new(&ctx, cat.clone(), jobs, events, demo)
     });
     match result {
